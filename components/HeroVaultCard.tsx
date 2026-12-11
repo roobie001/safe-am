@@ -28,8 +28,8 @@ export function HeroVaultCard({
     if (isDisputed || status === "DISPUTED") {
       return {
         label: "ESCROW PAYOUT PAUSED",
-        classes: "bg-rose-500/15 text-rose-400 border-rose-500/30 shadow-[0_0_12px_rgba(244,63,94,0.25)]",
-        dotClasses: "bg-rose-400",
+        classes: "bg-rose-50 text-rose-700 border-rose-200",
+        dotClasses: "bg-rose-600",
         icon: TriangleAlert,
       };
     }
@@ -37,30 +37,30 @@ export function HeroVaultCard({
       case "HELD_IN_ESCROW":
         return {
           label: "FUNDS IN ESCROW",
-          classes: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30 shadow-[0_0_12px_rgba(16,185,129,0.25)]",
-          dotClasses: "bg-emerald-400",
+          classes: "bg-emerald-50 text-emerald-700 border-emerald-200",
+          dotClasses: "bg-emerald-600",
           icon: Lock,
         };
       case "DISPATCHED":
         return {
           label: "DISPATCHED / IN TRANSIT",
-          classes: "bg-amber-500/15 text-amber-400 border-amber-500/30 shadow-[0_0_12px_rgba(245,158,11,0.25)]",
-          dotClasses: "bg-amber-400",
+          classes: "bg-sky-50 text-sky-700 border-sky-200",
+          dotClasses: "bg-sky-600",
           icon: Truck,
         };
       case "FUNDS_RELEASED":
         return {
           label: "DELIVERY CONFIRMED",
-          classes: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.3)]",
-          dotClasses: "bg-emerald-400",
+          classes: "bg-emerald-50 text-emerald-700 border-emerald-200",
+          dotClasses: "bg-emerald-600",
           icon: Wallet,
         };
       case "PENDING_PAYMENT":
       default:
         return {
           label: "AWAITING DEPOSIT",
-          classes: "bg-slate-800 text-slate-300 border-slate-700",
-          dotClasses: "bg-slate-400",
+          classes: "bg-zinc-100 text-zinc-700 border-zinc-200",
+          dotClasses: "bg-zinc-500",
           icon: Clock,
         };
     }
@@ -70,27 +70,23 @@ export function HeroVaultCard({
   const BadgeIcon = badge.icon;
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-[#0B1120] border border-white/[0.08] text-white p-5 sm:p-6 shadow-2xl">
-      {/* Soft ambient gold/emerald radial glow */}
-      <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-amber-500/10 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-16 -left-16 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
-
+    <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 sm:p-6 shadow-xs">
       {/* Vault Card Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-4">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-800/90 border border-white/[0.08] text-amber-400 shadow-inner">
-            <ShieldCheck className="h-4 w-4" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-950 text-white">
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-200">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-950">
                 {VAULT_NAME}
               </span>
-              <span className="rounded bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-400">
+              <span className="rounded bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[9px] font-bold text-zinc-600">
                 P2P ESCROW
               </span>
             </div>
-            <p className="text-[11px] text-slate-400">Neutral Midpoint Security</p>
+            <p className="text-[11px] text-zinc-500">Protected Escrow Account</p>
           </div>
         </div>
 
@@ -98,12 +94,7 @@ export function HeroVaultCard({
         <div
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide ${badge.classes}`}
         >
-          <span className="relative flex h-2 w-2">
-            <span
-              className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${badge.dotClasses}`}
-            />
-            <span className={`relative inline-flex h-2 w-2 rounded-full ${badge.dotClasses}`} />
-          </span>
+          <span className={`h-2 w-2 rounded-full ${badge.dotClasses}`} />
           <BadgeIcon className="h-3 w-3" />
           <span>{badge.label}</span>
         </div>
@@ -111,8 +102,8 @@ export function HeroVaultCard({
 
       {/* Locked Naira Amount Display */}
       <div className="py-5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">
             {status === "FUNDS_RELEASED"
               ? "Total Settled Amount"
               : isSeller
@@ -120,24 +111,24 @@ export function HeroVaultCard({
               : "Funds Held in Escrow"}
           </span>
           {isSeller && netPayout !== undefined && (
-            <span className="text-xs font-mono tabular-nums text-emerald-400 font-semibold">
+            <span className="text-xs font-mono tabular-nums text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5">
               Net Payout: {formatNaira(netPayout)}
             </span>
           )}
         </div>
 
-        <div className="mt-1 flex items-baseline gap-2">
-          <span className="font-mono text-3xl font-extrabold tracking-tight text-white tabular-nums sm:text-4xl">
+        <div className="mt-1.5 flex items-baseline gap-2">
+          <span className="font-mono text-3xl font-extrabold tracking-tight text-zinc-950 tabular-nums sm:text-4xl">
             {formatNaira(amount)}
           </span>
         </div>
 
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
-          <span className="font-medium text-slate-200">{itemTitle}</span>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
+          <span className="font-semibold text-zinc-900">{itemTitle}</span>
           {sellerName && (
             <>
-              <span className="text-slate-600">&middot;</span>
-              <span>Vendor: {sellerName}</span>
+              <span className="text-zinc-300">&middot;</span>
+              <span>Merchant: {sellerName}</span>
             </>
           )}
         </div>
@@ -145,18 +136,18 @@ export function HeroVaultCard({
 
       {/* 24h Auto-Release Protection Window Pill */}
       {status !== "FUNDS_RELEASED" && !isDisputed && (
-        <div className="mt-1 flex items-start gap-2 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
-          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+        <div className="flex items-start gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-600">
+          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
           <p className="leading-snug">
             {isSeller ? (
               <>
-                <strong className="font-semibold text-amber-200">24h Seller Guarantee:</strong> Funds
+                <strong className="font-bold text-zinc-950">24h Seller Guarantee:</strong> Funds
                 auto-disburse to your bank 24 hours after dispatch if the buyer is unresponsive.
               </>
             ) : (
               <>
-                <strong className="font-semibold text-amber-200">24h Auto-Release Window:</strong>{" "}
-                Inspect your package upon arrival. Funds release to the vendor 24 hours post-dispatch
+                <strong className="font-bold text-zinc-950">24h Auto-Release Window:</strong>{" "}
+                Inspect your package upon arrival. Funds release to the merchant 24 hours post-dispatch
                 unless you raise a dispute.
               </>
             )}

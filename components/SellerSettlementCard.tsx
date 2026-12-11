@@ -106,54 +106,55 @@ export function SellerSettlementCard({
 
   return (
     <div
-      className={`rounded-2xl border p-4 sm:p-5 shadow-2xl transition-all ${
+      className={`rounded-2xl border bg-white p-5 sm:p-6 shadow-xs transition-all ${
         currentStatus === "SETTLED"
-          ? "border-emerald-500/30 bg-gradient-to-b from-emerald-500/10 via-[#0B1120] to-[#0B1120]"
+          ? "border-emerald-200"
           : currentStatus === "FAILED"
-          ? "border-rose-500/30 bg-gradient-to-b from-rose-500/10 via-[#0B1120] to-[#0B1120]"
-          : "border-amber-500/30 bg-gradient-to-b from-amber-500/10 via-[#0B1120] to-[#0B1120]"
+          ? "border-rose-200"
+          : "border-zinc-200/80"
       }`}
     >
       {/* Header Status Pill */}
-      <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 mb-3.5">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5 mb-4">
+        <div className="flex items-center gap-2.5">
           {currentStatus === "SETTLED" ? (
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200">
               <CheckCircle2 className="h-4 w-4" />
             </div>
           ) : currentStatus === "FAILED" ? (
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/20 text-rose-400 border border-rose-500/30">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-600 border border-rose-200">
               <AlertTriangle className="h-4 w-4" />
             </div>
           ) : (
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-700 border border-amber-200">
               <Clock className="h-4 w-4" />
             </div>
           )}
 
           <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-zinc-950">
               Seller Settlement Status
             </h3>
-            <p className="text-[11px] text-slate-400">Two-Stage Vault-to-Bank Tracking</p>
+            <p className="text-[11px] text-zinc-500">
+              Two-Stage Vault-to-Bank Tracking
+            </p>
           </div>
         </div>
 
-        {/* Live Badge */}
         {currentStatus === "SETTLED" ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
             <Check className="h-3 w-3" />
             <span>Settled to Bank Account</span>
           </span>
         ) : currentStatus === "FAILED" ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
             <span>Payout Delayed</span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
             </span>
             <span>Payout Initiated &bull; Transferring</span>
           </span>
@@ -163,45 +164,52 @@ export function SellerSettlementCard({
       {/* State A: PROCESSING */}
       {currentStatus === "PROCESSING" && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#060A14] border border-white/10 p-3.5 space-y-2 text-xs">
+          <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 p-3.5 space-y-2 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                 Net Payout Amount
               </span>
-              <span className="font-mono text-base font-extrabold text-amber-300 tabular-nums">
+              <span className="font-mono text-base font-extrabold text-zinc-950 tabular-nums">
                 {formatNaira(netPayout)}
               </span>
             </div>
 
-            <div className="border-t border-white/[0.06] pt-2 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="border-t border-zinc-200/70 pt-2 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                 Transferring To
               </span>
-              <span className="font-semibold text-white">
-                {bankName} &middot; <span className="font-mono">{maskedAcc}</span>
+              <span className="font-semibold text-zinc-950">
+                {bankName} &middot;{" "}
+                <span className="font-mono">{maskedAcc}</span>
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-slate-400 text-[11px]">
+            <div className="flex items-center justify-between text-zinc-500 text-[11px]">
               <span>Beneficiary</span>
-              <span className="text-slate-200">{accountHolder}</span>
+              <span className="text-zinc-900 font-medium">{accountHolder}</span>
             </div>
 
-            <div className="border-t border-white/[0.06] pt-2 flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">Paystack Transfer Ref</span>
+            <div className="border-t border-zinc-200/70 pt-2 flex items-center justify-between text-[11px]">
+              <span className="text-zinc-500">Paystack Transfer Ref</span>
               <button
                 type="button"
                 onClick={handleCopyRef}
-                className="inline-flex items-center gap-1 font-mono text-amber-400 hover:text-amber-300 transition"
+                className="inline-flex items-center gap-1 font-mono font-semibold text-zinc-900 hover:text-emerald-700 transition"
               >
                 <span>{transferRef}</span>
-                {copiedRef ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                {copiedRef ? (
+                  <Check className="h-3 w-3 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3 w-3 text-zinc-400" />
+                )}
               </button>
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-400 leading-relaxed">
-            Buyer confirmed delivery. Paystack payout is processing via NIP interbank settlement and will update automatically upon webhook confirmation.
+          <p className="text-xs text-zinc-500 leading-relaxed">
+            Buyer confirmed delivery. Paystack payout is processing via NIP
+            interbank settlement and will update automatically upon webhook
+            confirmation.
           </p>
         </div>
       )}
@@ -209,51 +217,58 @@ export function SellerSettlementCard({
       {/* State B: SETTLED */}
       {currentStatus === "SETTLED" && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#060A14] border border-white/10 p-3.5 space-y-2 text-xs">
+          <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 p-3.5 space-y-2 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                 Credited to Account
               </span>
-              <span className="font-mono text-base font-extrabold text-emerald-400 tabular-nums">
+              <span className="font-mono text-base font-extrabold text-emerald-700 tabular-nums">
                 {formatNaira(netPayout)}
               </span>
             </div>
 
-            <div className="border-t border-white/[0.06] pt-2 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="border-t border-zinc-200/70 pt-2 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                 Bank Destination
               </span>
-              <span className="font-semibold text-white">
-                {bankName} &middot; <span className="font-mono">{maskedAcc}</span>
+              <span className="font-semibold text-zinc-950">
+                {bankName} &middot;{" "}
+                <span className="font-mono">{maskedAcc}</span>
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-slate-400 text-[11px]">
+            <div className="flex items-center justify-between text-zinc-500 text-[11px]">
               <span>Beneficiary Name</span>
-              <span className="text-slate-200">{accountHolder}</span>
+              <span className="text-zinc-900 font-medium">{accountHolder}</span>
             </div>
 
-            <div className="border-t border-white/[0.06] pt-2 flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">Settlement Timestamp</span>
-              <span className="font-mono text-slate-200">{settledTimeStr}</span>
+            <div className="border-t border-zinc-200/70 pt-2 flex items-center justify-between text-[11px]">
+              <span className="text-zinc-500">Settlement Timestamp</span>
+              <span className="font-mono text-zinc-800">{settledTimeStr}</span>
             </div>
 
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">Transfer Reference</span>
+              <span className="text-zinc-500">Transfer Reference</span>
               <button
                 type="button"
                 onClick={handleCopyRef}
-                className="inline-flex items-center gap-1 font-mono text-emerald-400 hover:text-emerald-300 transition"
+                className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700 hover:text-emerald-800 transition"
               >
                 <span>{transferRef}</span>
-                {copiedRef ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                {copiedRef ? (
+                  <Check className="h-3 w-3 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3 w-3 text-zinc-400" />
+                )}
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-emerald-300 font-semibold bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-2.5">
-            <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
-            <span>Bank settlement confirmed. Escrow funds successfully cleared to your account.</span>
+          <div className="flex items-center gap-2 text-xs text-emerald-800 font-semibold bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+            <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+            <span>
+              Bank settlement confirmed. Escrow funds cleared to your account.
+            </span>
           </div>
         </div>
       )}
@@ -261,19 +276,20 @@ export function SellerSettlementCard({
       {/* State C: FAILED */}
       {currentStatus === "FAILED" && (
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#060A14] border border-rose-500/20 p-3.5 space-y-2 text-xs">
+          <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-3.5 space-y-2 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
                 Attempted Payout
               </span>
-              <span className="font-mono text-base font-extrabold text-rose-300 tabular-nums">
+              <span className="font-mono text-base font-extrabold text-rose-800 tabular-nums">
                 {formatNaira(netPayout)}
               </span>
             </div>
 
-            <div className="border-t border-rose-500/10 pt-2 text-rose-300 text-[11px]">
+            <div className="border-t border-rose-200 pt-2 text-rose-700 text-xs">
               <span className="font-bold">Reason: </span>
-              {payout?.failure_reason || "Temporary interbank delay or destination account restriction."}
+              {payout?.failure_reason ||
+                "Temporary interbank delay or destination account restriction."}
             </div>
           </div>
 
@@ -281,7 +297,7 @@ export function SellerSettlementCard({
             type="button"
             onClick={handleRetryPayout}
             disabled={busy}
-            className="w-full min-h-[44px] h-11 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-lg transition flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60"
+            className="w-full h-11 px-4 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60"
           >
             {busy ? (
               <>
@@ -300,8 +316,8 @@ export function SellerSettlementCard({
 
       {/* Error Banner */}
       {error && (
-        <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+        <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs font-medium text-rose-700">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
           <span>{error}</span>
         </div>
       )}

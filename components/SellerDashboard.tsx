@@ -65,7 +65,6 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
         .select("*")
         .order("created_at", { ascending: false });
 
-      // Clean digits
       const phoneDigits = phoneSearch.replace(/\D/g, "");
       const accDigits = accountSearch.trim();
 
@@ -78,7 +77,6 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
       } else if (accDigits) {
         query = query.eq("seller_account_number", accDigits);
       } else {
-        // Fallback: limit to recent 10 if no phone or account specified yet
         query = query.limit(10);
       }
 
@@ -135,11 +133,11 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
       if (order.status === "HELD_IN_ESCROW" || order.status === "DISPATCHED") {
         held += net;
       } else if (order.status === "FUNDS_RELEASED") {
-        const payout = parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
+        const payout =
+          parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
         if (payout?.payout_status === "SETTLED") {
           settled += net;
         } else {
-          // If not marked settled, it is pending settlement / processing
           pending += net;
         }
       }
@@ -155,26 +153,25 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-xl max-h-[92vh] flex flex-col rounded-3xl border border-white/10 bg-[#0B1120] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Ambient Top Glow */}
-        <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-40 bg-amber-500/15 blur-[80px] rounded-full" />
-
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-zinc-950/50 backdrop-blur-xs animate-in fade-in duration-200">
+      <div className="relative w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl border border-zinc-200 bg-white text-zinc-950 shadow-2xl overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4 relative z-10">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-              <LayoutDashboard className="h-4 w-4" />
+        <div className="flex items-center justify-between border-b border-zinc-200/80 bg-white px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-950 text-white">
+              <LayoutDashboard className="h-4 w-4 text-emerald-400" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
+              <h2 className="text-sm font-extrabold tracking-tight text-zinc-950 flex items-center gap-2">
                 <span>Seller Payout &amp; Balance Ledger</span>
-                <span className="rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2 py-0.2 text-[10px] font-bold">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                   LIVE
                 </span>
               </h2>
-              <p className="text-[11px] text-slate-400">
-                {sellerName ? `${sellerName} • ` : ""}Vault lock through interbank settlement
+              <p className="text-xs text-zinc-500">
+                {sellerName ? `${sellerName} • ` : ""}Paystack escrow through
+                interbank settlement
               </p>
             </div>
           </div>
@@ -184,65 +181,67 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
               type="button"
               onClick={handleRefresh}
               disabled={refreshing}
-              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
+              className="p-2 rounded-xl border border-zinc-200 bg-white text-zinc-500 hover:text-zinc-950 hover:bg-zinc-50 transition"
               title="Refresh ledger"
             >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-amber-400" : ""}`} />
+              <RefreshCw
+                className={`h-4 w-4 ${refreshing ? "animate-spin text-emerald-600" : ""}`}
+              />
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
+              className="p-2 rounded-xl border border-zinc-200 bg-white text-zinc-500 hover:text-zinc-950 hover:bg-zinc-50 transition"
               title="Close"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
         {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto bg-[#FAFAFA] px-5 py-4 space-y-4">
           {/* Vendor Quick Lookup Bar */}
-          <div className="rounded-2xl bg-[#060A14] border border-white/10 p-3 space-y-2.5">
+          <div className="rounded-xl border border-zinc-200/80 bg-white p-3.5 shadow-xs space-y-2.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Store className="h-3.5 w-3.5 text-amber-400" />
-                <span>Vendor Account Identification</span>
+              <span className="font-bold uppercase tracking-wider text-zinc-600 flex items-center gap-1.5">
+                <Store className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Vendor Account Filter</span>
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">
+              <span className="text-[10px] text-zinc-400 font-mono">
                 Auto-filtered
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block mb-1">
-                  Vendor Phone / WhatsApp
+                <label className="text-[10px] uppercase tracking-wider font-bold text-zinc-500 block mb-1">
+                  Vendor Phone
                 </label>
                 <div className="relative">
-                  <Phone className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <Phone className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
                   <input
                     type="text"
                     value={phoneSearch}
                     onChange={(e) => setPhoneSearch(e.target.value)}
                     placeholder="08012345678"
-                    className="w-full h-8 pl-8 pr-3 rounded-lg bg-slate-900/90 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs font-mono text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block mb-1">
+                <label className="text-[10px] uppercase tracking-wider font-bold text-zinc-500 block mb-1">
                   NUBAN Account Number
                 </label>
                 <div className="relative">
-                  <Landmark className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <Landmark className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
                   <input
                     type="text"
                     value={accountSearch}
                     onChange={(e) => setAccountSearch(e.target.value)}
                     placeholder="10-digit Account"
-                    className="w-full h-8 pl-8 pr-3 rounded-lg bg-slate-900/90 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs font-mono text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
                   />
                 </div>
               </div>
@@ -250,85 +249,91 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
           </div>
 
           {/* 3 Summary Metric Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {/* 1. Held in Escrow */}
-            <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-b from-amber-500/10 to-[#0F172A] p-3.5 shadow-sm space-y-1">
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                   Held in Escrow
                 </span>
-                <Clock className="h-3.5 w-3.5 text-amber-400" />
+                <Clock className="h-3.5 w-3.5 text-emerald-600" />
               </div>
-              <div className="font-mono text-lg font-black text-white tabular-nums">
+              <div className="font-mono text-lg font-extrabold text-zinc-950 tabular-nums">
                 {formatNaira(heldInEscrow)}
               </div>
-              <p className="text-[10px] text-slate-400">Active deals in transit</p>
+              <p className="text-[11px] text-zinc-500">Active deals in transit</p>
             </div>
 
-            {/* 2. Pending Bank Settlement */}
-            <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-b from-amber-500/10 to-[#0F172A] p-3.5 shadow-sm space-y-1">
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+            <div className="rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                   Pending Bank
                 </span>
                 <span className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
                 </span>
               </div>
-              <div className="font-mono text-lg font-black text-amber-300 tabular-nums">
+              <div className="font-mono text-lg font-extrabold text-amber-700 tabular-nums">
                 {formatNaira(pendingSettlement)}
               </div>
-              <p className="text-[10px] text-slate-400">Transferring to bank</p>
+              <p className="text-[11px] text-zinc-500">Transferring to bank</p>
             </div>
 
-            {/* 3. Total Settled Payouts */}
-            <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-b from-emerald-500/10 to-[#0F172A] p-3.5 shadow-sm space-y-1">
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
                   Total Settled
                 </span>
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
               </div>
-              <div className="font-mono text-lg font-black text-emerald-400 tabular-nums">
+              <div className="font-mono text-lg font-extrabold text-emerald-700 tabular-nums">
                 {formatNaira(totalSettled)}
               </div>
-              <p className="text-[10px] text-slate-400">Credited to bank account</p>
+              <p className="text-[11px] text-emerald-800/80">
+                Credited to bank account
+              </p>
             </div>
           </div>
 
           {/* Payout Ledger List */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
                 Vendor Transactions ({orders.length})
               </h3>
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-zinc-500">
                 Sorted by most recent
               </span>
             </div>
 
             {loading ? (
-              <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
-                <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
-                <span className="text-xs">Loading transaction ledger...</span>
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-zinc-500">
+                <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
+                <span className="text-xs font-medium">
+                  Loading transaction ledger...
+                </span>
               </div>
             ) : orders.length === 0 ? (
-              <div className="rounded-2xl border border-white/[0.08] bg-[#060A14] p-8 text-center space-y-2">
-                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 border border-white/10 text-slate-400">
+              <div className="rounded-xl border border-dashed border-zinc-200 bg-white p-8 text-center space-y-2">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-400">
                   <Wallet className="h-5 w-5" />
                 </div>
-                <h4 className="text-xs font-bold text-white">No Escrow Deals Found</h4>
-                <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                  Create a deal link from the home screen to start receiving secure escrow payments.
+                <h4 className="text-xs font-bold text-zinc-950">
+                  No Escrow Deals Found
+                </h4>
+                <p className="text-xs text-zinc-500 max-w-xs mx-auto">
+                  Create an escrow link from the dashboard to start receiving
+                  protected payments.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {orders.map((order) => {
-                  const gross = Number(order.amount) + Number(order.delivery_fee || 0);
+                  const gross =
+                    Number(order.amount) + Number(order.delivery_fee || 0);
                   const net = gross * (1 - PLATFORM_FEE_RATE);
-                  const payout = parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
+                  const payout =
+                    parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
                   const isSettled =
                     order.status === "FUNDS_RELEASED" &&
                     payout?.payout_status === "SETTLED";
@@ -345,112 +350,111 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
                     order.transfer_reference ||
                     `payout_${order.id}`;
 
-                  const dateStr = new Date(order.created_at).toLocaleDateString([], {
-                    month: "short",
-                    day: "numeric",
-                  });
+                  const dateStr = new Date(order.created_at).toLocaleDateString(
+                    [],
+                    {
+                      month: "short",
+                      day: "numeric",
+                    }
+                  );
 
                   return (
                     <div
                       key={order.id}
-                      className="rounded-2xl border border-white/[0.08] bg-[#060A14] hover:border-white/15 transition p-3.5 space-y-2.5"
+                      className="rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs space-y-2.5"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-white">
+                            <span className="text-xs font-bold text-zinc-950">
                               {order.item_title}
                             </span>
-                            <span className="text-[10px] text-slate-500 font-mono">
+                            <span className="text-[10px] text-zinc-400 font-mono">
                               #{order.id.slice(0, 6)}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-400 mt-0.5">
+                          <p className="text-[11px] text-zinc-500 mt-0.5">
                             Customer:{" "}
-                            <span className="text-slate-200">
-                              {order.buyer_name || "Awaiting details"}
+                            <span className="text-zinc-800 font-medium">
+                              {order.buyer_name || "Awaiting checkout"}
                             </span>{" "}
                             &middot; {dateStr}
                           </p>
                         </div>
 
-                        {/* Status Badge */}
                         <div>
                           {isSettled ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
                               <Check className="h-2.5 w-2.5" />
                               <span>Settled</span>
                             </span>
                           ) : isProcessing ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
                               <span className="relative flex h-1.5 w-1.5">
                                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-400" />
+                                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-500" />
                               </span>
                               <span>Transferring</span>
                             </span>
                           ) : isDisputed ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-400">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10px] font-bold text-rose-700">
                               <span>Disputed</span>
                             </span>
                           ) : isEscrow ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold text-blue-400">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
                               <span>In Escrow</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-400">
-                              <span>Unfunded</span>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-[10px] font-bold text-zinc-600">
+                              <span>Pending Payment</span>
                             </span>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between border-t border-white/[0.06] pt-2 text-xs">
+                      <div className="flex items-center justify-between border-t border-zinc-100 pt-2.5 text-xs">
                         <div>
-                          <span className="text-[10px] uppercase tracking-wider text-slate-500 block">
+                          <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold block">
                             Net Payout
                           </span>
-                          <span className="font-mono font-bold text-white">
+                          <span className="font-mono font-extrabold text-zinc-950 tabular-nums">
                             {formatNaira(net)}
                           </span>
                         </div>
 
                         <div className="text-right">
-                          <span className="text-[10px] uppercase tracking-wider text-slate-500 block">
+                          <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold block">
                             Bank Destination
                           </span>
-                          <span className="text-[11px] text-slate-300 font-mono">
+                          <span className="text-[11px] text-zinc-700 font-mono">
                             {order.seller_bank || "Bank"} &middot; ••••{" "}
                             {order.seller_account_number?.slice(-4) || "0000"}
                           </span>
                         </div>
                       </div>
 
-                      {/* Action Bar */}
-                      <div className="flex items-center justify-between border-t border-white/[0.04] pt-2 text-[11px]">
-                        <span className="font-mono text-slate-500 text-[10px] truncate max-w-[170px]">
+                      <div className="flex items-center justify-between border-t border-zinc-100 pt-2 text-[11px]">
+                        <span className="font-mono text-zinc-400 text-[10px] truncate max-w-[200px]">
                           Ref: {transferRef}
                         </span>
 
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyEscrowLink(order.id)}
-                            className="h-7 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition flex items-center gap-1"
-                          >
-                            {copiedId === order.id ? (
-                              <>
-                                <Check className="h-3 w-3 text-emerald-400" />
-                                <span className="text-emerald-300">Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" />
-                                <span>Copy Escrow Link</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyEscrowLink(order.id)}
+                          className="h-7 px-2.5 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-800 text-[11px] font-bold transition flex items-center gap-1"
+                        >
+                          {copiedId === order.id ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-600" />
+                              <span className="text-emerald-700">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3 text-zinc-500" />
+                              <span>Copy Escrow Link</span>
+                            </>
+                          )}
+                        </button>
                       </div>
                     </div>
                   );
@@ -461,15 +465,15 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
         </div>
 
         {/* Modal Footer */}
-        <div className="border-t border-white/[0.08] px-5 py-3 bg-[#060A14] flex items-center justify-between text-[11px] text-slate-400">
-          <span className="flex items-center gap-1 text-emerald-400 font-semibold">
-            <ShieldCheck className="h-3.5 w-3.5" />
+        <div className="border-t border-zinc-200/80 px-5 py-3 bg-white flex items-center justify-between text-xs text-zinc-500">
+          <span className="flex items-center gap-1.5 text-emerald-700 font-bold">
+            <ShieldCheck className="h-4 w-4 text-emerald-600" />
             <span>NIP Settlement Protection</span>
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="text-xs font-semibold text-slate-300 hover:text-white"
+            className="text-xs font-bold text-zinc-700 hover:text-zinc-950"
           >
             Close
           </button>

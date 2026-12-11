@@ -7,6 +7,7 @@ import confetti from "canvas-confetti";
 import {
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Loader2,
   Lock,
@@ -14,12 +15,9 @@ import {
   MapPin,
   PackageSearch,
   Phone,
-  PhoneCall,
   ShieldCheck,
   TriangleAlert,
-  Truck,
   User,
-  Wallet,
 } from "lucide-react";
 import { supabase, type EscrowOrder } from "@/lib/supabase";
 import { formatNaira, getDeliveryHandoverPin } from "@/lib/format";
@@ -36,6 +34,7 @@ import {
 } from "@/lib/storage";
 import { SafeamLogo } from "@/components/SafeamLogo";
 import { DisputeDrawer } from "@/components/DisputeDrawer";
+import { EscrowTracker } from "@/components/EscrowTracker";
 
 const PAYSTACK_PUBLIC_KEY = process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || "";
 
@@ -650,8 +649,8 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
 
             {/* State 2: Paid / Held in Escrow / Dispatched / Disputed */}
             {isPaidInEscrow && (
-              <div className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-xs space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 mb-1">
                       <Lock className="h-3 w-3" />
@@ -659,8 +658,8 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
                         {isDisputed
                           ? "Escrow Paused • Under Review"
                           : order.status === "DISPATCHED"
-                            ? "Seller Delivering"
-                            : "Payment Locked in Escrow"}
+                            ? "Dispatched / Out for Delivery"
+                            : "Funds Held Safely in Escrow"}
                       </span>
                     </div>
                     <h2 className="text-lg font-extrabold tracking-tight text-zinc-950">
@@ -678,111 +677,32 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
                   </div>
                 </div>
 
-                {/* 3-Step Status Tracker */}
-                <ol className="space-y-4">
-                  {/* Step 1 */}
-                  <li className="flex items-start gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
-                      <Check className="h-4 w-4 stroke-[3]" />
-                    </div>
+                <EscrowTracker
+                  status={order.status}
+                  role="buyer"
+                  amount={total}
+                  storeName={order.seller_name}
+                  riderDetails={dispatchInfo}
+                />
+
+                {order.status === "DISPATCHED" && (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-center justify-between shadow-xs">
                     <div>
-                      <p className="text-sm font-bold text-zinc-950">
-                        1. Payment Locked in Escrow
-                      </p>
-                      <p className="text-xs text-zinc-500">
-                        Your {formatNaira(total)} deposit is verified and held
-                        safely by Paystack.
-                      </p>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
+                        Delivery Handover PIN
+                      </span>
+                      <span className="text-xs text-emerald-700">
+                        Share only after inspecting your item.
+                      </span>
                     </div>
-                  </li>
-
-                  {/* Step 2 */}
-                  <li className="flex items-start gap-3">
-                    <div
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
-                        order.status === "DISPATCHED"
-                          ? "border-emerald-600 bg-emerald-50 text-emerald-700"
-                          : "border-zinc-300 bg-zinc-50 text-zinc-600"
-                      }`}
-                    >
-                      <Truck className="h-3.5 w-3.5" />
-                    </div>
-                    <div className="flex-1 space-y-2">
-                      <div>
-                        <p className="text-sm font-bold text-zinc-950">
-                          2. Seller Delivering
-                        </p>
-                        <p className="text-xs text-zinc-500">
-                          {order.status === "DISPATCHED"
-                            ? "Seller has dispatched your order for delivery."
-                            : "Waiting for seller to fulfill or dispatch your order."}
-                        </p>
-                      </div>
-
-                      {order.status === "DISPATCHED" && dispatchInfo && (
-                        <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div>
-                            <span className="text-zinc-500 block text-[11px]">
-                              Dispatch Rider
-                            </span>
-                            <span className="font-mono font-bold text-zinc-950">
-                              {dispatchInfo.riderPhone}
-                            </span>
-                            {dispatchInfo.trackingCode && (
-                              <span className="block font-mono text-[11px] text-zinc-500">
-                                Waybill: {dispatchInfo.trackingCode}
-                              </span>
-                            )}
-                          </div>
-                          {dispatchInfo.riderPhone && (
-                            <a
-                              href={`tel:${dispatchInfo.riderPhone.replace(/\D/g, "")}`}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 px-3 text-xs font-bold text-white transition"
-                            >
-                              <PhoneCall className="h-3.5 w-3.5" />
-                              <span>Call Rider</span>
-                            </a>
-                          )}
-                        </div>
-                      )}
-
-                      {order.status === "DISPATCHED" && (
-                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex items-center justify-between">
-                          <div>
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
-                              Delivery Handover PIN
-                            </span>
-                            <span className="text-xs text-emerald-700">
-                              Share only after inspecting your item.
-                            </span>
-                          </div>
-                          <span className="font-mono text-xl font-extrabold tracking-widest text-emerald-800">
-                            {getDeliveryHandoverPin(order.id)}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </li>
-
-                  {/* Step 3 */}
-                  <li className="flex items-start gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-400">
-                      <Wallet className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-zinc-700">
-                        3. Buyer Confirms Delivery
-                      </p>
-                      <p className="text-xs text-zinc-500">
-                        Confirm receipt once satisfied to release funds to{" "}
-                        {order.seller_name}.
-                      </p>
-                    </div>
-                  </li>
-                </ol>
+                    <span className="font-mono text-2xl font-extrabold tracking-widest text-emerald-800">
+                      {getDeliveryHandoverPin(order.id)}
+                    </span>
+                  </div>
+                )}
 
                 {isDisputed && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 space-y-2.5">
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 space-y-2.5 shadow-xs">
                     <div className="flex items-center gap-2 text-xs font-bold text-rose-800">
                       <TriangleAlert className="h-4 w-4 text-rose-600 shrink-0" />
                       <span>
@@ -811,25 +731,36 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
                 )}
 
                 {!isDisputed && (
-                  <div className="space-y-2.5 pt-2 border-t border-zinc-100">
-                    <button
-                      type="button"
-                      onClick={handleReleaseFunds}
-                      disabled={busy}
-                      className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-xs transition active:scale-[0.99] disabled:opacity-60"
-                    >
-                      {busy ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          <span>Releasing Escrow Funds...</span>
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span>Confirm Delivery &amp; Release Funds</span>
-                        </>
-                      )}
-                    </button>
+                  <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-xs space-y-3">
+                    {order.status === "HELD_IN_ESCROW" && (
+                      <div className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 text-xs font-semibold text-zinc-700">
+                        <Clock className="h-4 w-4 shrink-0 text-emerald-600" />
+                        <span>
+                          Waiting for {order.seller_name} to dispatch your order...
+                        </span>
+                      </div>
+                    )}
+
+                    {order.status === "DISPATCHED" && (
+                      <button
+                        type="button"
+                        onClick={handleReleaseFunds}
+                        disabled={busy}
+                        className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-xs transition active:scale-[0.99] disabled:opacity-60"
+                      >
+                        {busy ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Releasing Escrow Funds...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>Confirm Delivery &amp; Release Funds</span>
+                          </>
+                        )}
+                      </button>
+                    )}
 
                     <button
                       type="button"

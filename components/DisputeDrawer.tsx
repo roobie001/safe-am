@@ -2,17 +2,14 @@
 
 import { useState, useRef, useEffect, type ChangeEvent } from "react";
 import {
-  TriangleAlert,
   X,
   Upload,
   Send,
   CheckCircle2,
   Image as ImageIcon,
   ShieldAlert,
-  Clock,
   Trash2,
   Scale,
-  FileCheck,
 } from "lucide-react";
 import {
   type DisputeInfo,
@@ -54,28 +51,38 @@ export function DisputeDrawer({
 
   useEffect(() => {
     if (!isOpen) return;
-    const existing = getOrderDisputeInfo(orderId);
-    if (existing) {
-      setDispute(existing);
-      setSelectedReason(existing.reason || STRUCTURED_REASONS[0]);
-      setPreviewImages(existing.evidenceImages || []);
-    } else {
-      const initial: DisputeInfo = {
-        reason: STRUCTURED_REASONS[0],
-        notes: [
-          {
-            id: "initial-note",
-            sender: currentUserRole,
-            text: `Dispute opened: ${STRUCTURED_REASONS[0]}`,
-            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          },
-        ],
-        evidenceImages: [],
-        pausedAt: new Date().toISOString(),
-      };
-      saveOrderDisputeInfo(orderId, initial);
-      setDispute(initial);
-    }
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const existing = getOrderDisputeInfo(orderId);
+      if (existing) {
+        setDispute(existing);
+        setSelectedReason(existing.reason || STRUCTURED_REASONS[0]);
+        setPreviewImages(existing.evidenceImages || []);
+      } else {
+        const initial: DisputeInfo = {
+          reason: STRUCTURED_REASONS[0],
+          notes: [
+            {
+              id: "initial-note",
+              sender: currentUserRole,
+              text: `Dispute opened: ${STRUCTURED_REASONS[0]}`,
+              timestamp: new Date().toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            },
+          ],
+          evidenceImages: [],
+          pausedAt: new Date().toISOString(),
+        };
+        saveOrderDisputeInfo(orderId, initial);
+        setDispute(initial);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen, orderId, currentUserRole]);
 
   if (!isOpen) return null;
@@ -124,7 +131,10 @@ export function DisputeDrawer({
       id: Date.now().toString(),
       sender: currentUserRole,
       text: customNote.trim(),
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      timestamp: new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
     };
 
     const updated: DisputeInfo = {
@@ -165,28 +175,30 @@ export function DisputeDrawer({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="relative w-full max-w-lg rounded-2xl border border-rose-500/30 bg-[#0B1120] text-slate-100 p-5 sm:p-6 shadow-2xl my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 backdrop-blur-xs p-4 overflow-y-auto">
+      <div className="relative w-full max-w-lg rounded-2xl border border-zinc-200 bg-white text-zinc-950 p-5 sm:p-6 shadow-2xl my-8">
         {/* Header */}
-        <div className="flex items-start justify-between border-b border-white/[0.08] pb-4">
+        <div className="flex items-start justify-between border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 border border-rose-200 text-rose-600">
               <ShieldAlert className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white">Escrow Dispute Panel</h3>
-                <span className="rounded-full bg-rose-500/20 border border-rose-500/30 px-2.5 py-0.5 text-[10px] font-bold text-rose-300">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-extrabold text-zinc-950">
+                  Escrow Dispute Panel
+                </h3>
+                <span className="rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[10px] font-bold text-rose-700">
                   Escrow Payout Paused
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">{itemTitle}</p>
+              <p className="text-xs text-zinc-500 mt-0.5">{itemTitle}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:text-white hover:bg-white/[0.05]"
+            className="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 transition"
           >
             <X className="h-5 w-5" />
           </button>
@@ -194,7 +206,7 @@ export function DisputeDrawer({
 
         {/* Dispute Reason Selector */}
         <div className="mt-4">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
+          <label className="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-2">
             Dispute Reason
           </label>
           <div className="grid grid-cols-2 gap-2">
@@ -205,8 +217,8 @@ export function DisputeDrawer({
                 onClick={() => handleReasonSelect(r)}
                 className={`text-left text-xs px-3 py-2.5 rounded-xl border transition-all ${
                   selectedReason === r
-                    ? "border-rose-500/50 bg-rose-500/15 text-rose-300 font-semibold"
-                    : "border-white/[0.08] bg-slate-900/60 text-slate-400 hover:text-slate-200"
+                    ? "border-rose-300 bg-rose-50 text-rose-800 font-bold"
+                    : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:text-zinc-950"
                 }`}
               >
                 {r}
@@ -215,48 +227,58 @@ export function DisputeDrawer({
           </div>
         </div>
 
-        {/* Escrow Settlement Criteria Info Box */}
-        <div className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3.5 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-400">
-            <Scale className="h-4 w-4" />
+        {/* Escrow Settlement Criteria */}
+        <div className="mt-4 rounded-xl border border-zinc-200/80 bg-zinc-50 p-3.5 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-700">
+            <Scale className="h-4 w-4 text-emerald-600" />
             <span>Escrow Settlement Criteria</span>
           </div>
-          <p className="text-[11px] text-slate-300 leading-relaxed">
-            Funds remain securely held in the vault until both parties resolve or mediation settles based on:
+          <p className="text-xs text-zinc-600 leading-relaxed">
+            Funds remain locked in Paystack escrow until both parties resolve
+            based on:
           </p>
-          <ul className="text-[11px] text-slate-300 space-y-1.5 pl-1">
+          <ul className="text-xs text-zinc-600 space-y-1.5 pl-1">
             <li className="flex items-start gap-1.5">
-              <span className="font-bold text-amber-400">1.</span>
+              <span className="font-bold text-zinc-950">1.</span>
               <span>
-                <strong className="text-white font-semibold">Seller Dispatch Proof:</strong> Verified rider phone contact and courier waybill/dispatch receipt.
+                <strong className="text-zinc-950 font-semibold">
+                  Seller Dispatch Proof:
+                </strong>{" "}
+                Verified rider phone contact and courier waybill.
               </span>
             </li>
             <li className="flex items-start gap-1.5">
-              <span className="font-bold text-amber-400">2.</span>
+              <span className="font-bold text-zinc-950">2.</span>
               <span>
-                <strong className="text-white font-semibold">Buyer Unboxing Evidence:</strong> Timestamped photo evidence and notes logged in this thread.
+                <strong className="text-zinc-950 font-semibold">
+                  Buyer Evidence:
+                </strong>{" "}
+                Timestamped photos and notes logged in this thread.
               </span>
             </li>
             <li className="flex items-start gap-1.5">
-              <span className="font-bold text-amber-400">3.</span>
+              <span className="font-bold text-zinc-950">3.</span>
               <span>
-                <strong className="text-white font-semibold">Order Description &amp; Window:</strong> Verification against the original agreed item title and delivery note.
+                <strong className="text-zinc-950 font-semibold">
+                  Agreed Terms:
+                </strong>{" "}
+                Verification against the original order title and terms.
               </span>
             </li>
           </ul>
         </div>
 
         {/* Evidence Photo Upload */}
-        <div className="mt-4 pt-3 border-t border-white/[0.06]">
+        <div className="mt-4 pt-3 border-t border-zinc-100">
           <div className="flex items-center justify-between mb-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-              <ImageIcon className="h-3.5 w-3.5 text-amber-400" />
-              <span>Evidence Photos (Offline / Client-Side)</span>
+            <label className="text-xs font-bold uppercase tracking-wider text-zinc-600 flex items-center gap-1.5">
+              <ImageIcon className="h-3.5 w-3.5 text-zinc-500" />
+              <span>Evidence Photos (Device Local)</span>
             </label>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/[0.08] px-2.5 py-1 text-xs font-semibold text-slate-200 transition"
+              className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 px-2.5 py-1 text-xs font-bold text-zinc-800 transition"
             >
               <Upload className="h-3 w-3" />
               <span>Attach Photo</span>
@@ -275,14 +297,18 @@ export function DisputeDrawer({
               {previewImages.map((src, i) => (
                 <div
                   key={i}
-                  className="relative group h-16 w-16 rounded-lg overflow-hidden border border-white/[0.1] bg-slate-900"
+                  className="relative group h-16 w-16 rounded-lg overflow-hidden border border-zinc-200 bg-zinc-100"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt="Evidence preview" className="h-full w-full object-cover" />
+                  <img
+                    src={src}
+                    alt="Evidence preview"
+                    className="h-full w-full object-cover"
+                  />
                   <button
                     type="button"
                     onClick={() => handleRemoveImage(i)}
-                    className="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition text-rose-400"
+                    className="absolute inset-0 bg-zinc-950/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition text-white"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -290,29 +316,33 @@ export function DisputeDrawer({
               ))}
             </div>
           ) : (
-            <p className="text-[11px] text-slate-500 italic">
-              No evidence images attached yet. Tap &apos;Attach Photo&apos; to preview package/rider proof.
+            <p className="text-xs text-zinc-400 italic">
+              No evidence images attached yet.
             </p>
           )}
         </div>
 
         {/* Notes / Message Thread */}
-        <div className="mt-4 pt-3 border-t border-white/[0.06]">
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+        <div className="mt-4 pt-3 border-t border-zinc-100">
+          <label className="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-2">
             Mediation Message Thread
           </label>
-          <div className="max-h-40 overflow-y-auto space-y-2 rounded-xl bg-slate-950/60 p-3 border border-white/[0.06]">
+          <div className="max-h-40 overflow-y-auto space-y-2 rounded-xl bg-zinc-50 p-3 border border-zinc-200/80">
             {dispute?.notes.map((note) => (
               <div
                 key={note.id}
-                className={`rounded-lg p-2 text-xs ${
+                className={`rounded-xl p-2.5 text-xs ${
                   note.sender === "buyer"
-                    ? "bg-amber-500/10 border border-amber-500/20 text-slate-200"
-                    : "bg-emerald-500/10 border border-emerald-500/20 text-slate-200"
+                    ? "bg-zinc-950 text-white"
+                    : "bg-white border border-zinc-200 text-zinc-900"
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                  <span>{note.sender === "buyer" ? "Buyer" : "Vendor"}</span>
+                <div
+                  className={`flex items-center justify-between text-[10px] font-bold uppercase tracking-wider mb-1 ${
+                    note.sender === "buyer" ? "text-zinc-400" : "text-zinc-500"
+                  }`}
+                >
+                  <span>{note.sender === "buyer" ? "Buyer" : "Seller"}</span>
                   <span className="font-mono">{note.timestamp}</span>
                 </div>
                 <p className="leading-relaxed">{note.text}</p>
@@ -331,13 +361,13 @@ export function DisputeDrawer({
                   handleSendNote();
                 }
               }}
-              placeholder={`Add a mediation note as ${currentUserRole}...`}
-              className="h-10 flex-1 rounded-xl border border-white/[0.1] bg-slate-900/90 px-3 text-xs text-white placeholder:text-slate-500 outline-none focus:border-amber-400"
+              placeholder={`Add a note as ${currentUserRole}...`}
+              className="h-10 flex-1 rounded-xl border border-zinc-200 bg-white px-3 text-xs text-zinc-950 placeholder:text-zinc-400 outline-none focus:border-zinc-950"
             />
             <button
               type="button"
               onClick={handleSendNote}
-              className="h-10 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition flex items-center justify-center"
+              className="h-10 px-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-bold transition flex items-center justify-center"
             >
               <Send className="h-3.5 w-3.5" />
             </button>
@@ -345,23 +375,27 @@ export function DisputeDrawer({
         </div>
 
         {/* Actions */}
-        <div className="mt-5 pt-4 border-t border-white/[0.08] flex flex-col sm:flex-row gap-2">
+        <div className="mt-5 pt-4 border-t border-zinc-100 flex flex-col sm:flex-row gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="h-11 flex-1 rounded-xl border border-white/[0.1] text-xs font-bold text-slate-300 hover:bg-white/[0.05] transition"
+            className="h-11 flex-1 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-bold text-zinc-700 transition"
           >
-            Keep Paused &amp; Close Panel
+            Keep Paused &amp; Close
           </button>
-          <button
-            type="button"
-            onClick={handleResolve}
-            disabled={isResolving}
-            className="h-11 flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-extrabold text-xs shadow-lg transition flex items-center justify-center gap-1.5"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{isResolving ? "Resolving..." : "Resolve & Release Funds"}</span>
-          </button>
+          {currentUserRole === "buyer" && (
+            <button
+              type="button"
+              onClick={handleResolve}
+              disabled={isResolving}
+              className="h-11 flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>
+                {isResolving ? "Resolving..." : "Resolve & Release Funds"}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </div>

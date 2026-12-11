@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Receipt, Share2, Copy, ShieldCheck, Landmark, MapPin, Clock } from "lucide-react";
+import {
+  Check,
+  Share2,
+  ShieldCheck,
+  Landmark,
+  MapPin,
+  Clock,
+} from "lucide-react";
 import { formatNaira } from "@/lib/format";
 import { maskAccountNumber } from "@/lib/banks";
 import { BRAND_NAME, VAULT_NAME } from "@/lib/constants";
@@ -23,44 +30,52 @@ export function CompletedReceipt({
 
   const total = Number(order.amount) + Number(order.delivery_fee || 0);
 
-  // Exact or formatted timestamps
-  const now = new Date();
   const depositedTime =
     timestamps?.depositedAt ||
     order.paid_at ||
-    new Date(order.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" });
+    new Date(order.created_at).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      day: "numeric",
+      month: "short",
+    });
   const dispatchedTime = timestamps?.dispatchedAt || "Confirmed";
   const releasedTime =
     timestamps?.releasedAt ||
-    now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" });
+    new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      day: "numeric",
+      month: "short",
+    });
 
   const receiptSummaryText = `
-════════════════════════════════════
+====================================
   ${BRAND_NAME.toUpperCase()} ESCROW RECEIPT
   Status: COMPLETED & SETTLED
-════════════════════════════════════
+====================================
 Order ID: #${order.id.slice(0, 8).toUpperCase()}
 Item: ${order.item_title}
 Amount: ${formatNaira(total)}
 
-VENDOR DETAILS:
-• Name: ${order.seller_name}
-• Bank: ${order.seller_bank || "Bank"} (${order.seller_account_number ? maskAccountNumber(order.seller_account_number) : "Verified"})
-• Contact: ${order.seller_phone}
+MERCHANT DETAILS:
+- Name: ${order.seller_name}
+- Bank: ${order.seller_bank || "Bank"} (${order.seller_account_number ? maskAccountNumber(order.seller_account_number) : "Verified"})
+- Contact: ${order.seller_phone}
 
 BUYER DETAILS:
-• Name: ${order.buyer_name || buyerProfile?.fullName || "Verified Buyer"}
-• Phone: ${order.buyer_phone || buyerProfile?.phoneNumber || "On file"}
-• Delivery: ${buyerProfile?.deliveryAddress || "Doorstep Delivery Verified"}
+- Name: ${order.buyer_name || buyerProfile?.fullName || "Verified Buyer"}
+- Phone: ${order.buyer_phone || buyerProfile?.phoneNumber || "On file"}
+- Delivery: ${buyerProfile?.deliveryAddress || "Doorstep Delivery Verified"}
 
 TIMELINE AUDIT:
-• Deposited into Vault: ${depositedTime}
-• Dispatched with Courier: ${dispatchedTime}
-• Delivery Confirmed & Settled: ${releasedTime}
+- Deposited into Vault: ${depositedTime}
+- Dispatched with Courier: ${dispatchedTime}
+- Delivery Confirmed & Settled: ${releasedTime}
 
 Rail: Instant NIP Interbank Settlement
 Protected by ${VAULT_NAME}
-════════════════════════════════════
+====================================
 `.trim();
 
   async function handleShare() {
@@ -72,12 +87,11 @@ Protected by ${VAULT_NAME}
           url: typeof window !== "undefined" ? window.location.href : undefined,
         });
         return;
-      } catch (err) {
+      } catch {
         // User cancelled or unsupported; fallback to copy
       }
     }
 
-    // Fallback: Copy to clipboard
     try {
       await navigator.clipboard.writeText(receiptSummaryText);
       setCopied(true);
@@ -88,30 +102,38 @@ Protected by ${VAULT_NAME}
   }
 
   return (
-    <div className="rounded-2xl border border-emerald-500/30 bg-[#0B1120] p-5 sm:p-6 shadow-2xl text-slate-100">
+    <div className="rounded-2xl border border-emerald-200 bg-white p-5 sm:p-6 shadow-xs text-zinc-950">
       {/* Top Banner */}
-      <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
             <Check className="h-5 w-5 stroke-[3]" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">Escrow Settled &amp; Complete</h3>
-              <span className="rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.2 text-[10px] font-bold">
+              <h3 className="text-sm font-extrabold text-zinc-950">
+                Escrow Settled &amp; Complete
+              </h3>
+              <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold">
                 NIP RAIL
               </span>
             </div>
-            <p className="text-xs text-slate-400 font-mono">Order #{order.id.slice(0, 8).toUpperCase()}</p>
+            <p className="text-xs text-zinc-500 font-mono">
+              Order #{order.id.slice(0, 8).toUpperCase()}
+            </p>
           </div>
         </div>
 
         <button
           type="button"
           onClick={handleShare}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-bold shadow-md transition active:scale-[0.98]"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white px-3.5 py-2 text-xs font-bold shadow-xs transition active:scale-[0.98]"
         >
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
+          {copied ? (
+            <Check className="h-3.5 w-3.5 text-emerald-400" />
+          ) : (
+            <Share2 className="h-3.5 w-3.5" />
+          )}
           <span>{copied ? "Copied!" : "Share Receipt"}</span>
         </button>
       </div>
@@ -119,77 +141,87 @@ Protected by ${VAULT_NAME}
       {/* Main Details */}
       <div className="my-4 space-y-3 text-xs sm:text-sm">
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">Item / Service</span>
-          <span className="font-semibold text-white">{order.item_title}</span>
+          <span className="text-zinc-500">Item / Service</span>
+          <span className="font-bold text-zinc-950">{order.item_title}</span>
         </div>
 
         <div className="flex items-center justify-between">
-          <span className="text-slate-400">Total Escrow Amount</span>
-          <span className="font-mono text-lg font-extrabold text-emerald-400 tabular-nums">
+          <span className="text-zinc-500">Total Escrow Amount</span>
+          <span className="font-mono text-lg font-extrabold text-emerald-700 tabular-nums">
             {formatNaira(total)}
           </span>
         </div>
 
-        <div className="border-t border-white/[0.06] pt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          {/* Vendor */}
-          <div className="rounded-xl bg-slate-900/60 p-3 border border-white/[0.06]">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1 mb-1">
-              <Landmark className="h-3 w-3" />
-              <span>Vendor Payout Account</span>
+        <div className="border-t border-zinc-100 pt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="rounded-xl bg-zinc-50 p-3 border border-zinc-200/80">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1 mb-1">
+              <Landmark className="h-3 w-3 text-emerald-600" />
+              <span>Merchant Payout Account</span>
             </div>
-            <div className="font-semibold text-white truncate">{order.seller_name}</div>
-            <div className="text-slate-400 font-mono text-[11px] tabular-nums">
+            <div className="font-bold text-zinc-950 truncate">
+              {order.seller_name}
+            </div>
+            <div className="text-zinc-600 font-mono text-[11px] tabular-nums">
               {order.seller_bank || "Bank"} &middot;{" "}
-              {order.seller_account_number ? maskAccountNumber(order.seller_account_number) : "Verified"}
+              {order.seller_account_number
+                ? maskAccountNumber(order.seller_account_number)
+                : "Verified"}
             </div>
           </div>
 
-          {/* Buyer */}
-          <div className="rounded-xl bg-slate-900/60 p-3 border border-white/[0.06]">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1 mb-1">
-              <MapPin className="h-3 w-3" />
+          <div className="rounded-xl bg-zinc-50 p-3 border border-zinc-200/80">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1 mb-1">
+              <MapPin className="h-3 w-3 text-emerald-600" />
               <span>Buyer Delivery Destination</span>
             </div>
-            <div className="font-semibold text-white truncate">
+            <div className="font-bold text-zinc-950 truncate">
               {order.buyer_name || buyerProfile?.fullName || "Verified Buyer"}
             </div>
-            <div className="text-slate-400 text-[11px] truncate">
+            <div className="text-zinc-600 text-[11px] truncate">
               {buyerProfile?.deliveryAddress || "Doorstep delivery confirmed"}
             </div>
           </div>
         </div>
 
         {/* Timestamps Audit */}
-        <div className="border-t border-white/[0.06] pt-3">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-1">
-            <Clock className="h-3 w-3 text-slate-400" />
+        <div className="border-t border-zinc-100 pt-3">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2 flex items-center gap-1">
+            <Clock className="h-3 w-3 text-zinc-400" />
             <span>Escrow Lifecycle Audit Timestamps</span>
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-center text-[10px]">
-            <div className="rounded-lg bg-slate-900/40 p-2 border border-white/[0.04]">
-              <div className="text-slate-500 font-medium">1. Deposited</div>
-              <div className="font-mono text-slate-200 mt-0.5 truncate">{depositedTime}</div>
+            <div className="rounded-lg bg-zinc-50 p-2 border border-zinc-200/80">
+              <div className="text-zinc-500 font-semibold">1. Deposited</div>
+              <div className="font-mono text-zinc-900 mt-0.5 truncate">
+                {depositedTime}
+              </div>
             </div>
-            <div className="rounded-lg bg-slate-900/40 p-2 border border-white/[0.04]">
-              <div className="text-slate-500 font-medium">2. Dispatched</div>
-              <div className="font-mono text-slate-200 mt-0.5 truncate">{dispatchedTime}</div>
+            <div className="rounded-lg bg-zinc-50 p-2 border border-zinc-200/80">
+              <div className="text-zinc-500 font-semibold">2. Dispatched</div>
+              <div className="font-mono text-zinc-900 mt-0.5 truncate">
+                {dispatchedTime}
+              </div>
             </div>
-            <div className="rounded-lg bg-emerald-500/10 p-2 border border-emerald-500/20">
-              <div className="text-emerald-400 font-semibold">3. Released</div>
-              <div className="font-mono text-emerald-300 mt-0.5 truncate">{releasedTime}</div>
+            <div className="rounded-lg bg-emerald-50 p-2 border border-emerald-200">
+              <div className="text-emerald-700 font-bold">3. Released</div>
+              <div className="font-mono text-emerald-800 mt-0.5 truncate">
+                {releasedTime}
+              </div>
             </div>
           </div>
         </div>
       </div>
 
       {/* Footer Pill */}
-      <div className="mt-4 pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-400">
-        <span className="flex items-center gap-1 text-emerald-400 font-semibold">
-          <ShieldCheck className="h-3.5 w-3.5" />
+      <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between text-[11px] text-zinc-500">
+        <span className="flex items-center gap-1 text-emerald-700 font-bold">
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
           Escrow Protected Transaction
         </span>
-        <span className="font-mono text-slate-500">Ref: {order.transfer_reference || `NIP-${order.id.slice(0, 6)}`}</span>
+        <span className="font-mono text-zinc-500">
+          Ref: {order.transfer_reference || `NIP-${order.id.slice(0, 6)}`}
+        </span>
       </div>
     </div>
   );
