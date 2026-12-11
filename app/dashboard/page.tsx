@@ -432,36 +432,22 @@ export default function DashboardPage() {
   async function handleAiOrderReady(orderData: AiOrderData) {
     if (
       !orderData.item_name ||
-      !orderData.amount_ngn ||
-      orderData.amount_ngn <= 0
+      !orderData.price_ngn ||
+      orderData.price_ngn <= 0
     ) {
       setError("Missing item name or valid price from the AI order summary.");
       return;
     }
 
-    const rawContact = orderData.buyer_phone_or_email?.trim() || "";
-    const looksLikePhone =
-      rawContact.length > 0 &&
-      !rawContact.includes("@") &&
-      rawContact.replace(/\D/g, "").length >= 7;
-
-    const noteParts = [
-      orderData.delivery_timeline
-        ? `Delivery: ${orderData.delivery_timeline}`
-        : "",
-      orderData.condition_and_terms
-        ? `Terms: ${orderData.condition_and_terms}`
-        : "",
-      !looksLikePhone && rawContact ? `Buyer Contact: ${rawContact}` : "",
-    ].filter(Boolean);
-
     await createEscrowOrder({
       itemTitle: orderData.item_name,
-      amount: orderData.amount_ngn,
-      deliveryFee: 0,
-      deliveryNote: noteParts.join(" • "),
-      buyerName: orderData.buyer_name ?? undefined,
-      buyerPhone: looksLikePhone ? rawContact : undefined,
+      amount: orderData.price_ngn,
+      deliveryFee:
+        typeof orderData.delivery_fee_ngn === "number" &&
+        orderData.delivery_fee_ngn >= 0
+          ? orderData.delivery_fee_ngn
+          : 0,
+      deliveryNote: orderData.delivery_note ?? undefined,
     });
   }
 
@@ -1335,18 +1321,27 @@ export default function DashboardPage() {
                             ) : (
                               <>
                                 <Copy className="h-3 w-3 text-zinc-500" />
-                                <span>Copy Payment Link</span>
+                                <span>Copy Escrow Link</span>
                               </>
                             )}
                           </button>
 
-                          <Link
-                            href={`/order/${order.id}`}
-                            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 px-3 text-[11px] font-bold text-zinc-700 transition"
-                          >
-                            <span>Open</span>
-                            <ExternalLink className="h-3 w-3" />
-                          </Link>
+                          {(() => {
+                            const localMatch = recentOrders.find(
+                              (r) => r.orderId === order.id
+                            );
+                            return localMatch?.sellerUrl ? (
+                              <a
+                                href={localMatch.sellerUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 px-3 text-[11px] font-bold text-zinc-700 transition"
+                              >
+                                <span>Seller Console</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : null;
+                          })()}
                         </div>
                       </div>
                     );

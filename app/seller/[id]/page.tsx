@@ -2,21 +2,16 @@
 
 import { use, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import confetti from "canvas-confetti";
 import {
   ShieldCheck,
   Truck,
-  PackageCheck,
-  Wallet,
   Loader2,
   PackageSearch,
   TriangleAlert,
   Check,
   LayoutDashboard,
   Landmark,
-  Receipt,
   Lock,
-  ExternalLink,
   X,
   MapPin,
   Copy,
@@ -24,10 +19,9 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { supabase, type EscrowOrder } from "@/lib/supabase";
-import { formatNaira, getDeliveryHandoverPin } from "@/lib/format";
 import { maskAccountNumber } from "@/lib/banks";
 import { PLATFORM_FEE_RATE } from "@/lib/fees";
-import { BRAND_NAME, DEMO_DISPUTE_REFERENCE, VAULT_NAME } from "@/lib/constants";
+import { BRAND_NAME } from "@/lib/constants";
 import {
   type DispatchInfo,
   type BuyerProfile,
@@ -38,11 +32,9 @@ import {
   getOrderDeliveryDetails,
   getOrderTimestamps,
   updateOrderTimestamps,
-  saveOrderPayoutInfo,
 } from "@/lib/storage";
 import { HeroVaultCard } from "@/components/HeroVaultCard";
 import { LiveStepper } from "@/components/LiveStepper";
-import { RoleSwitcher } from "@/components/RoleSwitcher";
 import { DisputeDrawer } from "@/components/DisputeDrawer";
 import { CompletedReceipt } from "@/components/CompletedReceipt";
 import { SellerSettlementCard } from "@/components/SellerSettlementCard";
@@ -64,8 +56,6 @@ export default function SellerPage({
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Seamless Role Switcher
-  const [currentRole, setCurrentRole] = useState<"buyer" | "seller">("seller");
   const [showSellerDashboard, setShowSellerDashboard] = useState(false);
 
   // Dispatch details state
@@ -115,14 +105,21 @@ export default function SellerPage({
 
   // Load dispatch and buyer info
   useEffect(() => {
-    const dInfo = getOrderDispatchInfo(id);
-    if (dInfo) setDispatchInfo(dInfo);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const dInfo = getOrderDispatchInfo(id);
+      if (dInfo) setDispatchInfo(dInfo);
 
-    const bProfile = getSavedBuyerProfile();
-    if (bProfile) setSavedBuyer(bProfile);
+      const bProfile = getSavedBuyerProfile();
+      if (bProfile) setSavedBuyer(bProfile);
 
-    const dDetails = getOrderDeliveryDetails(id);
-    if (dDetails) setOrderDelivery(dDetails);
+      const dDetails = getOrderDeliveryDetails(id);
+      if (dDetails) setOrderDelivery(dDetails);
+    });
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   // Load and poll order data
@@ -230,41 +227,6 @@ export default function SellerPage({
     }
   }
 
-  async function handleReleaseFunds() {
-    if (!order) return;
-    setBusy(true);
-    setActionError(null);
-    try {
-      const res = await fetch(`/api/orders/${order.id}/release`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sellerKey: sellerKeyParam ?? undefined }),
-      });
-      const json = await res.json();
-
-      if (!json.success) {
-        setActionError(json.error ?? "Failed to release funds.");
-        return;
-      }
-
-      updateOrderTimestamps(order.id, {
-        releasedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }),
-      });
-
-      setOrder(json.order);
-      confetti({
-        particleCount: 160,
-        spread: 90,
-        origin: { y: 0.6 },
-        colors: ["#EAB308", "#10B981", "#FACC15"],
-      });
-    } catch {
-      setActionError("Failed to release funds. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   if (loading) {
     return (
       <div className="flex flex-1 items-center justify-center min-h-screen bg-[#030712]">
@@ -324,22 +286,17 @@ export default function SellerPage({
       </div>
 
       <div className="relative z-10 w-full max-w-[430px] space-y-4">
-        {/* Seamless Role Switcher */}
-        <RoleSwitcher currentRole={currentRole} onRoleChange={setCurrentRole} />
-
-        {/* Quick Access to Seller Dashboard when in Seller View */}
-        {currentRole === "seller" && (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setShowSellerDashboard(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300 transition shadow-sm active:scale-[0.98]"
-            >
-              <LayoutDashboard className="h-3.5 w-3.5 text-amber-400" />
-              <span>Seller Dashboard</span>
-            </button>
-          </div>
-        )}
+        {/* Quick Access to Seller Dashboard */}
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowSellerDashboard(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300 transition shadow-sm active:scale-[0.98]"
+          >
+            <LayoutDashboard className="h-3.5 w-3.5 text-amber-400" />
+            <span>Seller Dashboard</span>
+          </button>
+        </div>
 
         {/* Header */}
         <header className="text-center">
@@ -363,7 +320,7 @@ export default function SellerPage({
           <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-300 space-y-2">
             <div className="flex items-center gap-2 font-bold text-xs">
               <TriangleAlert className="h-4 w-4 text-rose-400 shrink-0" />
-              <span>Escrow Payout Paused: Case #{DEMO_DISPUTE_REFERENCE}</span>
+              <span>Escrow Payout Paused: Ref #{order.id.slice(0, 8).toUpperCase()}</span>
             </div>
             <p className="text-[11px] text-slate-300 leading-relaxed">
               Customer initiated dispute mediation. Review notes and proof in the panel below.
@@ -384,13 +341,13 @@ export default function SellerPage({
           status={order.status}
           itemTitle={order.item_title}
           sellerName={order.seller_name}
-          isSeller={currentRole === "seller"}
+          isSeller={true}
           netPayout={netPayout}
           isDisputed={isDisputed}
         />
 
         {/* 1. Unlock Buyer Delivery Details in Seller View (Post-Payment) */}
-        {currentRole === "seller" && order.status !== "PENDING_PAYMENT" && (
+        {order.status !== "PENDING_PAYMENT" && (
           <div className="rounded-2xl border border-white/[0.08] bg-[#0B1120] p-5 shadow-2xl space-y-3">
             <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
               <div className="flex items-center gap-2">
@@ -494,7 +451,7 @@ export default function SellerPage({
         )}
 
         {/* Hidden notice while still awaiting deposit */}
-        {currentRole === "seller" && order.status === "PENDING_PAYMENT" && (
+        {order.status === "PENDING_PAYMENT" && (
           <div className="rounded-2xl border border-white/[0.08] bg-[#0B1120] p-4 text-xs text-slate-400 flex items-center gap-2.5">
             <Lock className="h-4 w-4 text-amber-400 shrink-0" />
             <span>Buyer delivery address &amp; contact unlock once buyer locks funds into the escrow vault.</span>
@@ -502,7 +459,7 @@ export default function SellerPage({
         )}
 
         {/* Seller View: Courier Handover & PIN Verification Details */}
-        {currentRole === "seller" && order.status === "DISPATCHED" && (
+        {order.status === "DISPATCHED" && (
           <div className="rounded-2xl border border-white/[0.08] bg-[#0B1120] p-4 sm:p-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
               <div className="flex items-center gap-2">
@@ -553,32 +510,13 @@ export default function SellerPage({
           </div>
         )}
 
-        {/* 2. Anti-Fraud Delivery Handover PIN Badge (Buyer View when Dispatched) */}
-        {currentRole === "buyer" && order.status === "DISPATCHED" && (
-          <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-b from-amber-500/15 to-amber-500/5 p-4 sm:p-5 shadow-xl text-center space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-400">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>Delivery Handover PIN</span>
-            </div>
-            <div className="font-mono text-3xl sm:text-4xl font-black tracking-widest text-amber-300 tabular-nums">
-              {getDeliveryHandoverPin(order.id)}
-            </div>
-            <p className="text-xs text-slate-300 max-w-xs mx-auto leading-relaxed">
-              Share this PIN with the dispatch rider <span className="font-bold text-white">only when your item arrives</span> and has been inspected.
-            </p>
-          </div>
-        )}
-
         {/* Completed Escrow Receipt Screen & Seller Settlement Status */}
         {order.status === "FUNDS_RELEASED" ? (
           <div className="space-y-4">
-            {currentRole === "seller" && (
-              <SellerSettlementCard
-                order={order}
-                isSeller={true}
-                onSettled={(updatedOrder) => setOrder(updatedOrder)}
-              />
-            )}
+            <SellerSettlementCard
+              order={order}
+              onSettled={(updatedOrder) => setOrder(updatedOrder)}
+            />
             <CompletedReceipt
               order={order}
               buyerProfile={savedBuyer}
@@ -589,7 +527,7 @@ export default function SellerPage({
           <LiveStepper
             status={order.status}
             isDisputed={isDisputed}
-            isSeller={currentRole === "seller"}
+            isSeller={true}
             dispatchInfo={dispatchInfo}
           />
         )}
@@ -633,9 +571,9 @@ export default function SellerPage({
           </div>
         )}
 
-        {/* Role Controls */}
+        {/* Seller Controls */}
         <div className="space-y-2 pt-1">
-          {currentRole === "seller" && !isDisputed && order.status === "HELD_IN_ESCROW" && (
+          {!isDisputed && order.status === "HELD_IN_ESCROW" && (
             <button
               type="button"
               onClick={() => setShowDispatchModal(true)}
@@ -646,33 +584,6 @@ export default function SellerPage({
               <span>Mark as Dispatched (Enter Rider Details)</span>
             </button>
           )}
-
-          {currentRole === "buyer" &&
-            !isDisputed &&
-            (order.status === "HELD_IN_ESCROW" || order.status === "DISPATCHED") && (
-              <>
-                {order.status === "DISPATCHED" && (
-                  <button
-                    type="button"
-                    onClick={handleReleaseFunds}
-                    disabled={busy}
-                    className="flex min-h-[44px] h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-500/20 transition active:scale-[0.99] disabled:opacity-60"
-                  >
-                    <Wallet className="h-5 w-5" />
-                    <span>Confirm Delivery &amp; Release Funds</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowDisputeDrawer(true)}
-                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-rose-400 transition"
-                >
-                  <TriangleAlert className="h-3.5 w-3.5" />
-                  <span>Raise a Dispute (Pause Payout)</span>
-                </button>
-              </>
-            )}
         </div>
 
         {/* Modal: Seller Inline Dispatch Details Input */}
@@ -747,8 +658,8 @@ export default function SellerPage({
           itemTitle={order.item_title}
           isOpen={showDisputeDrawer}
           onClose={() => setShowDisputeDrawer(false)}
-          onResolveAndRelease={handleReleaseFunds}
-          currentUserRole={currentRole}
+          onResolveAndRelease={async () => setShowDisputeDrawer(false)}
+          currentUserRole="seller"
         />
 
         {/* Seller Payout & Balance Ledger Dashboard Drawer */}

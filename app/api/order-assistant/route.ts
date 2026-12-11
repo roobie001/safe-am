@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type, type Content, type Part, type Schema } from "@google/genai";
 
 export const runtime = "nodejs";
 
+const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB safeguard
 
 interface IncomingMessage {
@@ -12,11 +12,9 @@ interface IncomingMessage {
 
 export interface OrderDataPayload {
   item_name: string | null;
-  amount_ngn: number | null;
-  buyer_name: string | null;
-  buyer_phone_or_email: string | null;
-  delivery_timeline: string | null;
-  condition_and_terms: string | null;
+  price_ngn: number | null;
+  delivery_fee_ngn: number;
+  delivery_note: string | null;
 }
 
 export interface OrderAssistantResponse {
@@ -26,91 +24,45 @@ export interface OrderAssistantResponse {
   orderData: OrderDataPayload;
 }
 
-const orderAssistantSchema: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    status: {
-      type: Type.STRING,
-      format: "enum",
-      enum: ["needs_info", "complete"],
-      description:
-        "Set to 'complete' ONLY when item_name, amount_ngn (positive number), buyer_name, and buyer_phone_or_email are all known. Otherwise set to 'needs_info'.",
-    },
-    reply: {
-      type: Type.STRING,
-      description:
-        "Concise conversational reply under 3 sentences. If 'needs_info', ask 1-2 brief follow-up questions for missing details. If 'complete', briefly summarize the escrow deal and confirm it is ready.",
-    },
-    risk_flag: {
-      type: Type.STRING,
-      description:
-        "Brief Nigerian social-commerce risk assessment (e.g. 'Low Risk' or 'Warning: No return policy specified for clothing size').",
-    },
-    orderData: {
-      type: Type.OBJECT,
-      properties: {
-        item_name: {
-          type: Type.STRING,
-          nullable: true,
-          description: "Item or service name/title being sold, including key variant like size or storage if given.",
-        },
-        amount_ngn: {
-          type: Type.NUMBER,
-          nullable: true,
-          description:
-            "Total deal amount in Nigerian Naira (NGN) as a pure number. Convert shorthand like '45k' -> 45000, '1.2m' -> 1200000.",
-        },
-        buyer_name: {
-          type: Type.STRING,
-          nullable: true,
-          description: "Buyer's name or social handle if provided.",
-        },
-        buyer_phone_or_email: {
-          type: Type.STRING,
-          nullable: true,
-          description: "Buyer's Nigerian phone number or email address.",
-        },
-        delivery_timeline: {
-          type: Type.STRING,
-          nullable: true,
-          description: "Agreed delivery timeline or dispatch destination/method.",
-        },
-        condition_and_terms: {
-          type: Type.STRING,
-          nullable: true,
-          description: "Item condition, warranty, inspection window, or return/exchange policy.",
-        },
-      },
-      required: [
-        "item_name",
-        "amount_ngn",
-        "buyer_name",
-        "buyer_phone_or_email",
-        "delivery_timeline",
-        "condition_and_terms",
-      ],
-    },
-  },
-  required: ["status", "reply", "risk_flag", "orderData"],
-};
+interface GroqMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
 
 function buildSystemInstruction(storeName: string): string {
-  const merchantLabel = storeName ? `for merchant/provider "${storeName}"` : "for a Nigerian peer-to-peer merchant or service provider";
+  const merchantLabel = storeName
+    ? `for merchant/provider "${storeName}"`
+    : "for a Nigerian peer-to-peer merchant or service provider";
+
   return [
     `You are the AI Order Assistant ${merchantLabel} on Safeam, a Nigerian Paystack escrow platform for all peer-to-peer and social commerce.`,
     "Your job is to extract structured escrow order details from any kind of trade (physical products, marketplace listings, freelance/service milestones, or phone/walk-in agreements):",
     "1) A guided multi-turn chat or plain typed deal description,",
     "2) Pasted chats, DMs, or message threads from any platform (WhatsApp, Instagram, Jiji, X, Facebook, SMS, or email), or",
-    "3) Voice notes in Nigerian English, Pidgin, or local accents.",
+    "3) Transcribed voice notes in Nigerian English or Pidgin.",
+    "",
+    "You MUST respond with a single valid JSON object matching this exact structure:",
+    "{",
+    '  "status": "needs_info" | "complete",',
+    '  "reply": "string (concise conversational message under 3 sentences)",',
+    '  "risk_flag": "string (brief Nigerian P2P & social-commerce risk assessment)",',
+    '  "orderData": {',
+    '    "item_name": "string or null",',
+    '    "price_ngn": number or null,',
+    '    "delivery_fee_ngn": number (default 0 if free delivery or not mentioned),',
+    '    "delivery_note": "string or null"',
+    "  }",
+    "}",
     "",
     "Rules:",
-    "- NEVER invent or guess missing fields. Leave unknown fields as null.",
+    "- NEVER ask the seller for buyer details (buyer name, phone number, or email). The buyer enters those themselves when opening the generated Paystack escrow link.",
+    "- NEVER invent or guess missing fields. Leave unknown item_name, price_ngn, or delivery_note as null, and default delivery_fee_ngn to 0 if free delivery or not mentioned.",
     "- Convert Nigerian shorthand amounts accurately into plain numbers (no commas or currency symbols): e.g., '45k' -> 45000, '45.5k' -> 45500, '1.2m' -> 1200000, '₦120k' -> 120000, 'thirty five thousand' -> 35000.",
-    "- If both item/service price and delivery fee are stated separately (e.g. 'bag is 25k, dispatch 3k'), set amount_ngn to the total escrow amount (28000) and note the breakdown inside condition_and_terms.",
-    "- Set status to 'complete' ONLY when all four core fields are known: item_name, amount_ngn (> 0), buyer_name, and buyer_phone_or_email.",
-    "- If any of those four core fields is missing, set status to 'needs_info' and ask 1-2 short, natural follow-up questions in reply (strictly under 3 sentences).",
+    "- If item/service price and delivery fee are stated separately (e.g. 'bag is 25k, dispatch 3k'), set price_ngn to 25000 and delivery_fee_ngn to 3000. If only one total price is mentioned without a separate delivery fee, put it in price_ngn and set delivery_fee_ngn to 0.",
+    "- Set status to 'complete' as soon as item_name and price_ngn (> 0) are both known. Do NOT block completion asking for buyer details or optional delivery notes.",
+    "- If item_name or price_ngn is missing, set status to 'needs_info' and ask 1-2 short, natural follow-up questions in reply (strictly under 3 sentences) ONLY for the missing item or price.",
     "- When status is 'complete', summarize the confirmed deal in reply (strictly under 3 sentences) and tell the seller they can click 'Generate Paystack Escrow Link'.",
-    "- Always provide a brief, practical Nigerian P2P & social-commerce risk_flag. Examples: 'Low Risk' (when condition, timeline, and acceptance/return terms are clear), 'Warning: No return policy specified for clothing/shoe size', 'Warning: High-value gadget without inspection or warranty terms', 'Warning: No revision or acceptance criteria specified for freelance service', 'Warning: No delivery timeline agreed'.",
+    "- Always provide a brief, practical Nigerian P2P & social-commerce risk_flag focused on the deal terms without blocking link generation. Examples: 'Low Risk' (when condition, timeline, or acceptance/return terms are clear), 'Warning: No return policy specified for clothing/shoe size', 'Warning: High-value gadget without inspection or warranty terms', 'Warning: No revision or acceptance criteria specified for freelance service', 'Warning: No delivery timeline or terms specified'.",
     "- Preserve previously extracted fields across conversation turns unless the seller updates or corrects them.",
   ].join("\n");
 }
@@ -121,11 +73,33 @@ function normalizeStringField(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function normalizeAmountField(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return Math.round(value * 100) / 100;
+function parseNumericCandidate(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string") {
+    const cleaned = value.replace(/[₦,\s]/g, "");
+    if (!cleaned) return null;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
+}
+
+function normalizePositiveAmount(value: unknown): number | null {
+  const num = parseNumericCandidate(value);
+  if (num !== null && num > 0) {
+    return Math.round(num * 100) / 100;
+  }
+  return null;
+}
+
+function normalizeNonNegativeAmount(value: unknown): number {
+  const num = parseNumericCandidate(value);
+  if (num !== null && num >= 0) {
+    return Math.round(num * 100) / 100;
+  }
+  return 0;
 }
 
 function sanitizeResponse(raw: unknown): OrderAssistantResponse {
@@ -136,28 +110,27 @@ function sanitizeResponse(raw: unknown): OrderAssistantResponse {
 
   const orderData: OrderDataPayload = {
     item_name: normalizeStringField(rawOrder.item_name),
-    amount_ngn: normalizeAmountField(rawOrder.amount_ngn),
-    buyer_name: normalizeStringField(rawOrder.buyer_name),
-    buyer_phone_or_email: normalizeStringField(rawOrder.buyer_phone_or_email),
-    delivery_timeline: normalizeStringField(rawOrder.delivery_timeline),
-    condition_and_terms: normalizeStringField(rawOrder.condition_and_terms),
+    price_ngn: normalizePositiveAmount(rawOrder.price_ngn),
+    delivery_fee_ngn: normalizeNonNegativeAmount(rawOrder.delivery_fee_ngn),
+    delivery_note: normalizeStringField(rawOrder.delivery_note),
   };
 
   const hasCoreFields =
     Boolean(orderData.item_name) &&
-    orderData.amount_ngn !== null &&
-    orderData.amount_ngn > 0 &&
-    Boolean(orderData.buyer_name) &&
-    Boolean(orderData.buyer_phone_or_email);
+    orderData.price_ngn !== null &&
+    orderData.price_ngn > 0;
 
-  const status: "needs_info" | "complete" =
-    obj.status === "complete" && hasCoreFields ? "complete" : "needs_info";
+  const status: "needs_info" | "complete" = hasCoreFields
+    ? "complete"
+    : "needs_info";
+
+  const totalNgn = (orderData.price_ngn ?? 0) + orderData.delivery_fee_ngn;
 
   const reply =
     normalizeStringField(obj.reply) ??
     (status === "complete"
-      ? `Ready to lock ${orderData.item_name} for ₦${orderData.amount_ngn?.toLocaleString("en-NG")} with ${orderData.buyer_name}. Click Generate Paystack Escrow Link to continue.`
-      : "Please share the item name, price in Naira, and buyer's name and phone or email so I can prepare your escrow link.");
+      ? `Ready to lock ${orderData.item_name} for ₦${totalNgn.toLocaleString("en-NG")}. Click Generate Paystack Escrow Link to continue.`
+      : "Please share the item or service name and price in Naira so I can prepare your escrow link.");
 
   const risk_flag = normalizeStringField(obj.risk_flag) ?? "Low Risk";
 
@@ -169,11 +142,59 @@ function sanitizeResponse(raw: unknown): OrderAssistantResponse {
   };
 }
 
+function extensionForMime(mimeType: string): string {
+  if (mimeType.includes("mp4") || mimeType.includes("m4a")) return "m4a";
+  if (mimeType.includes("ogg")) return "ogg";
+  if (mimeType.includes("wav")) return "wav";
+  if (mimeType.includes("mpeg") || mimeType.includes("mp3")) return "mp3";
+  return "webm";
+}
+
+async function transcribeAudioWithGroq(
+  apiKey: string,
+  audioBlob: Blob,
+): Promise<string> {
+  const rawMime = audioBlob.type ? audioBlob.type.split(";")[0].trim() : "";
+  const mimeType = rawMime.startsWith("audio/") ? rawMime : "audio/webm";
+  const ext = extensionForMime(mimeType);
+  const audioFile = new File([audioBlob], `voice-note.${ext}`, {
+    type: mimeType,
+  });
+
+  const whisperForm = new FormData();
+  whisperForm.append("file", audioFile);
+  whisperForm.append("model", "whisper-large-v3-turbo");
+  whisperForm.append(
+    "prompt",
+    "Nigerian English and Nigerian Pidgin peer-to-peer deal voice note. Common terms: Naira, 45k, 100k, 1.2m, delivery, dispatch, abeg, send, Lekki, Ikeja, Abuja, Port Harcourt, Paystack escrow.",
+  );
+  whisperForm.append("response_format", "json");
+
+  const res = await fetch(`${GROQ_BASE_URL}/audio/transcriptions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: whisperForm,
+  });
+
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    const errMsg =
+      json?.error?.message ||
+      json?.message ||
+      `Groq Whisper transcription failed (${res.status}).`;
+    throw new Error(errMsg);
+  }
+
+  return typeof json?.text === "string" ? json.text.trim() : "";
+}
+
 export async function POST(request: NextRequest) {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = process.env.GROQ_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(
-      { success: false, error: "Server is missing GEMINI_API_KEY configuration." },
+      { success: false, error: "Server is missing GROQ_API_KEY configuration." },
       { status: 500 },
     );
   }
@@ -223,7 +244,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  let audioPart: Part | null = null;
+  let transcript: string | null = null;
   if (audioEntry instanceof Blob && audioEntry.size > 0) {
     if (audioEntry.size > MAX_AUDIO_BYTES) {
       return NextResponse.json(
@@ -232,82 +253,102 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const arrayBuffer = await audioEntry.arrayBuffer();
-    const base64Audio = Buffer.from(arrayBuffer).toString("base64");
-    const rawMime = audioEntry.type ? audioEntry.type.split(";")[0].trim() : "";
-    const mimeType = rawMime.startsWith("audio/") ? rawMime : "audio/webm";
+    try {
+      transcript = await transcribeAudioWithGroq(apiKey, audioEntry);
+    } catch (error) {
+      console.error("[order-assistant] Groq Whisper error:", error);
+      const message =
+        error instanceof Error ? error.message : "Failed to transcribe voice note.";
+      return NextResponse.json(
+        { success: false, error: message },
+        { status: 502 },
+      );
+    }
 
-    audioPart = {
-      inlineData: {
-        data: base64Audio,
-        mimeType,
-      },
-    };
+    if (!transcript && parsedMessages.length === 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Could not hear any speech in the voice note. Please try again.",
+        },
+        { status: 400 },
+      );
+    }
   }
 
-  if (parsedMessages.length === 0 && !audioPart) {
-    return NextResponse.json(
-      { success: false, error: "Provide at least one message or an audio recording." },
-      { status: 400 },
-    );
-  }
-
-  const contents: Content[] = [];
+  const conversationMessages: GroqMessage[] = [];
   for (const msg of parsedMessages) {
-    const role = msg.role === "assistant" ? "model" : "user";
-    if (contents.length === 0 && role === "model") {
+    if (conversationMessages.length === 0 && msg.role === "assistant") {
       continue;
     }
-    const prev = contents[contents.length - 1];
-    if (prev && prev.role === role && Array.isArray(prev.parts)) {
-      prev.parts.push({ text: msg.text });
+    const prev = conversationMessages[conversationMessages.length - 1];
+    if (prev && prev.role === msg.role) {
+      prev.content = `${prev.content}\n${msg.text}`;
     } else {
-      contents.push({
-        role,
-        parts: [{ text: msg.text }],
+      conversationMessages.push({
+        role: msg.role,
+        content: msg.text,
       });
     }
   }
 
-  if (audioPart) {
-    const audioPromptText =
-      "Listen carefully to this voice note from the merchant (which may be in Nigerian English or Pidgin). Extract or update all escrow order details and Nigerian shorthand prices.";
-    const lastContent = contents[contents.length - 1];
-
-    if (lastContent && lastContent.role === "user" && Array.isArray(lastContent.parts)) {
-      lastContent.parts.push(audioPart);
+  if (transcript) {
+    const lastMessage = conversationMessages[conversationMessages.length - 1];
+    if (lastMessage && lastMessage.role === "user") {
+      lastMessage.content =
+        lastMessage.content === "Voice note recorded"
+          ? transcript
+          : `${lastMessage.content}\n${transcript}`;
     } else {
-      contents.push({
+      conversationMessages.push({
         role: "user",
-        parts: [{ text: audioPromptText }, audioPart],
+        content: transcript,
       });
     }
   }
 
-  if (contents.length === 0) {
+  if (conversationMessages.length === 0) {
     return NextResponse.json(
-      { success: false, error: "Provide at least one user message or an audio recording." },
+      {
+        success: false,
+        error: "Provide at least one user message or an audio recording.",
+      },
       { status: 400 },
     );
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents,
-      config: {
-        systemInstruction: buildSystemInstruction(storeName),
-        responseMimeType: "application/json",
-        responseSchema: orderAssistantSchema,
-        temperature: 0.2,
+    const groqRes = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
       },
+      body: JSON.stringify({
+        model: "openai/gpt-oss-120b",
+        temperature: 0.2,
+        reasoning_effort: "low",
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: buildSystemInstruction(storeName) },
+          ...conversationMessages,
+        ],
+      }),
     });
 
-    const rawText = response.text?.trim();
+    const groqJson = await groqRes.json().catch(() => null);
+    if (!groqRes.ok) {
+      const errMsg =
+        groqJson?.error?.message ||
+        groqJson?.message ||
+        `Groq request failed (${groqRes.status}).`;
+      throw new Error(errMsg);
+    }
+
+    const rawText = groqJson?.choices?.[0]?.message?.content?.trim();
     if (!rawText) {
       return NextResponse.json(
-        { success: false, error: "Empty response from Gemini." },
+        { success: false, error: "Empty response from Groq." },
         { status: 502 },
       );
     }
@@ -317,10 +358,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      ...(transcript ? { transcript } : {}),
       ...result,
     });
   } catch (error) {
-    console.error("[order-assistant] Gemini error:", error);
+    console.error("[order-assistant] Groq error:", error);
     const message =
       error instanceof Error ? error.message : "Failed to analyze order details.";
     return NextResponse.json(

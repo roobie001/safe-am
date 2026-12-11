@@ -1,38 +1,29 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import Link from "next/link";
-import confetti from "canvas-confetti";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import {
   X,
   LayoutDashboard,
   Wallet,
   Clock,
   CheckCircle2,
-  AlertTriangle,
-  ArrowRight,
-  ExternalLink,
-  Search,
+  Copy,
   RefreshCw,
   Landmark,
   ShieldCheck,
   Check,
-  Sparkles,
   Phone,
   Store,
   Loader2,
 } from "lucide-react";
 import { formatNaira } from "@/lib/format";
-import { maskAccountNumber } from "@/lib/banks";
 import { PLATFORM_FEE_RATE } from "@/lib/fees";
-import { BRAND_NAME } from "@/lib/constants";
 import {
   supabase,
   type EscrowOrder,
-  type PayoutMetadata,
   parsePayoutMetadata,
 } from "@/lib/supabase";
-import { getSavedSellerProfile, getOrderPayoutInfo, saveOrderPayoutInfo } from "@/lib/storage";
+import { getSavedSellerProfile, getOrderPayoutInfo } from "@/lib/storage";
 
 interface SellerDashboardProps {
   isOpen: boolean;
@@ -46,26 +37,27 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
   const [orders, setOrders] = useState<EscrowOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Initialize from saved seller profile
   useEffect(() => {
     if (!isOpen) return;
-    const profile = getSavedSellerProfile();
-    if (profile) {
-      if (profile.whatsappNumber) setPhoneSearch(profile.whatsappNumber);
-      if (profile.accountNumber) setAccountSearch(profile.accountNumber);
-      if (profile.businessName) setSellerName(profile.businessName);
-    }
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const profile = getSavedSellerProfile();
+      if (profile) {
+        if (profile.whatsappNumber) setPhoneSearch(profile.whatsappNumber);
+        if (profile.accountNumber) setAccountSearch(profile.accountNumber);
+        if (profile.businessName) setSellerName(profile.businessName);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
-  // Fetch orders when query params change or on open
-  useEffect(() => {
-    if (!isOpen) return;
-    loadOrders();
-  }, [isOpen, phoneSearch, accountSearch]);
-
-  async function loadOrders() {
+  const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
       let query = supabase
@@ -100,40 +92,33 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
       setLoading(false);
       setRefreshing(false);
     }
-  }
+  }, [phoneSearch, accountSearch]);
+
+  // Fetch orders when query params change or on open
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void loadOrders();
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, loadOrders]);
 
   async function handleRefresh() {
     setRefreshing(true);
     await loadOrders();
   }
 
-  async function handleConfirmReceipt(orderId: string) {
-    setActionBusyId(orderId);
+  async function handleCopyEscrowLink(orderId: string) {
     try {
-      const res = await fetch(`/api/orders/${orderId}/settle`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ manual: true }),
-      });
-      const json = await res.json();
-      if (json.success && json.order) {
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? json.order : o))
-        );
-        if (json.payout) {
-          saveOrderPayoutInfo(orderId, json.payout);
-        }
-        confetti({
-          particleCount: 100,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ["#10B981", "#34D399", "#EAB308"],
-        });
-      }
-    } catch (err) {
-      console.error("Failed to confirm receipt:", err);
-    } finally {
-      setActionBusyId(null);
+      const url = `${window.location.origin}/pay/${orderId}`;
+      await navigator.clipboard.writeText(url);
+      setCopiedId(orderId);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      // Ignore clipboard failures
     }
   }
 
@@ -354,7 +339,6 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
                   const isEscrow =
                     order.status === "HELD_IN_ESCROW" ||
                     order.status === "DISPATCHED";
-                  const isPendingPay = order.status === "PENDING_PAYMENT";
 
                   const transferRef =
                     payout?.transfer_reference ||
@@ -449,29 +433,23 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
                         </span>
 
                         <div className="flex items-center gap-1.5">
-                          {isProcessing && (
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmReceipt(order.id)}
-                              disabled={actionBusyId === order.id}
-                              className="h-7 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold transition flex items-center gap-1 active:scale-95 disabled:opacity-50"
-                            >
-                              {actionBusyId === order.id ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <Check className="h-3 w-3" />
-                              )}
-                              <span>Confirm Receipt</span>
-                            </button>
-                          )}
-
-                          <Link
-                            href={`/order/${order.id}`}
+                          <button
+                            type="button"
+                            onClick={() => handleCopyEscrowLink(order.id)}
                             className="h-7 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition flex items-center gap-1"
                           >
-                            <span>View Order</span>
-                            <ArrowRight className="h-3 w-3" />
-                          </Link>
+                            {copiedId === order.id ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-400" />
+                                <span className="text-emerald-300">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>Copy Escrow Link</span>
+                              </>
+                            )}
+                          </button>
                         </div>
                       </div>
                     </div>

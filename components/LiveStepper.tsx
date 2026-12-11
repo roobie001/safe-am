@@ -161,7 +161,7 @@ export function LiveStepper({
                 </p>
 
                 {/* Prominently display Dispatch Rider Phone and Tracking Code if in Dispatched or Completed state */}
-                {index === 2 && (status === "DISPATCHED" || status === "FUNDS_RELEASED") && (
+                {index === 2 && (status === "DISPATCHED" || status === "FUNDS_RELEASED") && dispatchInfo && (
                   <div className="mt-2.5 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
@@ -169,16 +169,16 @@ export function LiveStepper({
                           Assigned Dispatch Rider
                         </div>
                         <div className="font-mono text-xs font-semibold text-white tabular-nums">
-                          {dispatchInfo?.riderPhone || "080-DISPATCH (Courier assigned)"}
+                          {dispatchInfo.riderPhone}
                         </div>
-                        {dispatchInfo?.trackingCode && (
+                        {dispatchInfo.trackingCode && (
                           <div className="text-[11px] text-slate-400 font-mono mt-0.5">
                             Tracking Code: <span className="text-slate-200">{dispatchInfo.trackingCode}</span>
                           </div>
                         )}
                       </div>
 
-                      {dispatchInfo?.riderPhone && (
+                      {dispatchInfo.riderPhone && (
                         <a
                           href={`tel:${dispatchInfo.riderPhone}`}
                           className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-bold shadow-sm transition active:scale-[0.98]"

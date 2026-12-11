@@ -1,19 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import confetti from "canvas-confetti";
 import {
   CheckCircle2,
   Clock,
-  Landmark,
   Loader2,
   RefreshCw,
   Copy,
   Check,
   AlertTriangle,
-  ArrowRight,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { formatNaira } from "@/lib/format";
 import { maskAccountNumber } from "@/lib/banks";
@@ -27,43 +23,32 @@ import { getOrderPayoutInfo, saveOrderPayoutInfo } from "@/lib/storage";
 
 interface SellerSettlementCardProps {
   order: EscrowOrder;
-  isSeller: boolean;
   onSettled?: (updatedOrder: EscrowOrder) => void;
 }
 
 export function SellerSettlementCard({
   order,
-  isSeller,
   onSettled,
 }: SellerSettlementCardProps) {
-  // Payout Metadata resolution
   const initialMeta = parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
   const [payout, setPayout] = useState<PayoutMetadata | null>(initialMeta);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedRef, setCopiedRef] = useState(false);
 
-  // Auto-settlement countdown for demo/test mode
-  const [countdown, setCountdown] = useState<number | null>(null);
-
-  // Sync when parent order updates (e.g. from Supabase Realtime)
+  // Sync when parent order updates (e.g. from Supabase Realtime or Paystack webhook)
   useEffect(() => {
     const updated = parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
     if (updated) {
-      setPayout(updated);
+      Promise.resolve().then(() => setPayout(updated));
     }
   }, [order]);
 
-  // Determine current payout status: defaults to PROCESSING if order is released
   const currentStatus = payout?.payout_status || "PROCESSING";
   const transferRef =
     payout?.transfer_reference ||
     order.transfer_reference ||
     `payout_${order.id}`;
-  const transferCode =
-    payout?.transfer_code ||
-    order.transfer_code ||
-    `TRF_${order.id.slice(0, 8).toUpperCase()}`;
 
   const grossAmount = Number(order.amount) + Number(order.delivery_fee || 0);
   const netPayout = grossAmount * (1 - PLATFORM_FEE_RATE);
@@ -73,67 +58,6 @@ export function SellerSettlementCard({
     ? maskAccountNumber(order.seller_account_number)
     : "•••• Verified";
   const accountHolder = order.seller_account_name || order.seller_name;
-
-  // Auto-settlement simulation for test references
-  const isTestTransfer =
-    transferCode.startsWith("TRF_test_") ||
-    transferRef.startsWith("payout_");
-
-  useEffect(() => {
-    // Only auto-countdown if in PROCESSING status and not already settled
-    if (currentStatus === "PROCESSING" && isTestTransfer && countdown === null) {
-      setCountdown(4);
-    }
-  }, [currentStatus, isTestTransfer, countdown]);
-
-  useEffect(() => {
-    if (countdown === null || countdown <= 0 || currentStatus !== "PROCESSING") return;
-
-    const timer = setTimeout(() => {
-      if (countdown === 1) {
-        handleConfirmSettlement(false);
-        setCountdown(null);
-      } else {
-        setCountdown(countdown - 1);
-      }
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [countdown, currentStatus]);
-
-  async function handleConfirmSettlement(manual = true) {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/orders/${order.id}/settle`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ manual }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setError(json.error || "Failed to confirm bank settlement.");
-        return;
-      }
-
-      setPayout(json.payout);
-      saveOrderPayoutInfo(order.id, json.payout);
-      if (onSettled && json.order) {
-        onSettled(json.order);
-      }
-
-      confetti({
-        particleCount: 120,
-        spread: 80,
-        origin: { y: 0.65 },
-        colors: ["#10B981", "#34D399", "#EAB308"],
-      });
-    } catch {
-      setError("Network error confirming settlement.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function handleRetryPayout() {
     setBusy(true);
@@ -178,12 +102,7 @@ export function SellerSettlementCard({
         day: "numeric",
         month: "short",
       })
-    : new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        day: "numeric",
-        month: "short",
-      });
+    : "Confirmed via Paystack";
 
   return (
     <div
@@ -208,7 +127,7 @@ export function SellerSettlementCard({
             </div>
           ) : (
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30">
-              <Clock className="h-4 w-4 animate-spin" />
+              <Clock className="h-4 w-4" />
             </div>
           )}
 
@@ -236,7 +155,7 @@ export function SellerSettlementCard({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
             </span>
-            <span>Payout Initiated • Transferring</span>
+            <span>Payout Initiated &bull; Transferring</span>
           </span>
         )}
       </div>
@@ -282,37 +201,8 @@ export function SellerSettlementCard({
           </div>
 
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Buyer confirmed receipt. Payout is processing via NIP interbank network to your registered account (typically 1–5 minutes).
+            Buyer confirmed delivery. Paystack payout is processing via NIP interbank settlement and will update automatically upon webhook confirmation.
           </p>
-
-          {/* Action Controls */}
-          <div className="pt-1 flex flex-col sm:flex-row gap-2">
-            <button
-              type="button"
-              onClick={() => handleConfirmSettlement(true)}
-              disabled={busy}
-              className="flex-1 min-h-[44px] h-11 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60"
-            >
-              {busy ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Confirming...</span>
-                </>
-              ) : (
-                <>
-                  <Check className="h-4 w-4 stroke-[3]" />
-                  <span>Confirm Bank Receipt</span>
-                </>
-              )}
-            </button>
-
-            {countdown !== null && countdown > 0 && (
-              <div className="flex items-center justify-center px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] font-medium text-amber-300">
-                <Sparkles className="h-3 w-3 mr-1 text-amber-400" />
-                <span>Auto-settling in {countdown}s</span>
-              </div>
-            )}
-          </div>
         </div>
       )}
 

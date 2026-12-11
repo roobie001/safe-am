@@ -22,11 +22,9 @@ import { formatNaira } from "@/lib/format";
 
 export interface AiOrderData {
   item_name: string | null;
-  amount_ngn: number | null;
-  buyer_name: string | null;
-  buyer_phone_or_email: string | null;
-  delivery_timeline: string | null;
-  condition_and_terms: string | null;
+  price_ngn: number | null;
+  delivery_fee_ngn: number;
+  delivery_note: string | null;
 }
 
 export interface AssistantMessage {
@@ -185,7 +183,23 @@ export function AiOrderAssistant({
         role: "assistant",
         text: json.reply,
       };
-      setMessages((prev) => [...prev, assistantReply]);
+      const cleanTranscript =
+        typeof json.transcript === "string" ? json.transcript.trim() : "";
+
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.id === userMessage.id && cleanTranscript
+            ? {
+                ...m,
+                text:
+                  trimmedText && trimmedText !== "Voice note recorded"
+                    ? `${trimmedText}\n\n${cleanTranscript}`
+                    : cleanTranscript,
+              }
+            : m
+        ),
+        assistantReply,
+      ]);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -392,11 +406,21 @@ export function AiOrderAssistant({
   }
 
   const isLowRisk = Boolean(riskFlag && /^low\s*risk/i.test(riskFlag.trim()));
+  const deliveryFeeNgn =
+    typeof orderData?.delivery_fee_ngn === "number" &&
+    Number.isFinite(orderData.delivery_fee_ngn) &&
+    orderData.delivery_fee_ngn >= 0
+      ? orderData.delivery_fee_ngn
+      : 0;
+  const totalLockedNgn =
+    typeof orderData?.price_ngn === "number" && orderData.price_ngn > 0
+      ? orderData.price_ngn + deliveryFeeNgn
+      : null;
   const canGenerateLink =
     status === "complete" &&
     Boolean(orderData?.item_name) &&
-    typeof orderData?.amount_ngn === "number" &&
-    orderData.amount_ngn > 0;
+    typeof orderData?.price_ngn === "number" &&
+    orderData.price_ngn > 0;
 
   const placeholderText =
     "Describe the deal, paste a chat/DM from anywhere, or record a voice note...";
@@ -415,7 +439,7 @@ export function AiOrderAssistant({
                 AI Order Assistant
               </h2>
               <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                Gemini 2.5
+                Groq AI
               </span>
             </div>
             <p className="text-xs text-zinc-500 truncate">
@@ -651,7 +675,7 @@ export function AiOrderAssistant({
 
           <div className="rounded-xl border border-zinc-200/80 bg-white divide-y divide-zinc-100 text-xs">
             <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-              <span className="font-medium text-zinc-500">Item</span>
+              <span className="font-medium text-zinc-500">Item / Service</span>
               <span
                 className={`font-bold text-right ${
                   orderData.item_name ? "text-zinc-950" : "text-zinc-400 italic"
@@ -662,59 +686,54 @@ export function AiOrderAssistant({
             </div>
 
             <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-              <span className="font-medium text-zinc-500">Amount (₦)</span>
+              <span className="font-medium text-zinc-500">Price</span>
               <span
-                className={`font-mono text-sm font-extrabold tabular-nums ${
-                  orderData.amount_ngn ? "text-zinc-950" : "text-zinc-400 italic"
+                className={`font-mono text-xs font-bold tabular-nums ${
+                  orderData.price_ngn ? "text-zinc-950" : "text-zinc-400 italic"
                 }`}
               >
-                {orderData.amount_ngn
-                  ? formatNaira(orderData.amount_ngn)
+                {orderData.price_ngn
+                  ? formatNaira(orderData.price_ngn)
                   : "Awaiting price"}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-              <span className="font-medium text-zinc-500">Buyer</span>
+              <span className="font-medium text-zinc-500">Delivery Fee</span>
+              <span className="font-mono text-xs font-semibold tabular-nums text-zinc-800">
+                {formatNaira(deliveryFeeNgn)}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 bg-emerald-50/50 px-3.5 py-2.5">
+              <span className="font-bold text-zinc-800">
+                Total Locked in Escrow
+              </span>
               <span
-                className={`font-semibold text-right ${
-                  orderData.buyer_name ? "text-zinc-900" : "text-zinc-400 italic"
+                className={`font-mono text-sm font-extrabold tabular-nums ${
+                  totalLockedNgn !== null
+                    ? "text-emerald-700"
+                    : "text-zinc-400 italic"
                 }`}
               >
-                {orderData.buyer_name || "Awaiting name"}{" "}
-                {orderData.buyer_phone_or_email && (
-                  <span className="font-mono text-zinc-500 font-normal">
-                    ({orderData.buyer_phone_or_email})
-                  </span>
-                )}
+                {totalLockedNgn !== null
+                  ? formatNaira(totalLockedNgn)
+                  : "Awaiting price"}
               </span>
             </div>
 
             <div className="flex items-start justify-between gap-4 px-3.5 py-2.5">
               <span className="font-medium text-zinc-500 shrink-0">
-                Delivery Timeline
+                Delivery / Terms Note
               </span>
               <span
                 className={`text-right ${
-                  orderData.delivery_timeline
+                  orderData.delivery_note
                     ? "font-medium text-zinc-900"
                     : "text-zinc-400 italic"
                 }`}
               >
-                {orderData.delivery_timeline || "Not specified yet"}
-              </span>
-            </div>
-
-            <div className="flex items-start justify-between gap-4 px-3.5 py-2.5">
-              <span className="font-medium text-zinc-500 shrink-0">Terms</span>
-              <span
-                className={`text-right ${
-                  orderData.condition_and_terms
-                    ? "font-medium text-zinc-900"
-                    : "text-zinc-400 italic"
-                }`}
-              >
-                {orderData.condition_and_terms || "Not specified yet"}
+                {orderData.delivery_note || "None specified"}
               </span>
             </div>
           </div>

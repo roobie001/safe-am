@@ -29,9 +29,7 @@ export function CompletedReceipt({
     timestamps?.depositedAt ||
     order.paid_at ||
     new Date(order.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" });
-  const dispatchedTime =
-    timestamps?.dispatchedAt ||
-    new Date(Date.now() - 3600000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" });
+  const dispatchedTime = timestamps?.dispatchedAt || "Confirmed";
   const releasedTime =
     timestamps?.releasedAt ||
     now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" });
