@@ -14,9 +14,9 @@ const jetbrainsMono = JetBrains_Mono({
   variable: "--font-mono",
 });
 
-const title = `${BRAND_NAME} — AI-Powered Escrow for Social Commerce`;
+const title = `${BRAND_NAME} — AI-Powered Escrow for Peer-to-Peer & Social Commerce`;
 const description =
-  `Turn WhatsApp chats into protected Paystack escrows in seconds. ${BRAND_NAME} locks buyer funds safely until doorstep delivery is confirmed.`;
+  `Turn any chat, DM, or voice note into a protected Paystack escrow in seconds. ${BRAND_NAME} locks buyer funds safely until delivery or milestone completion.`;
 
 export const metadata: Metadata = {
   title: {

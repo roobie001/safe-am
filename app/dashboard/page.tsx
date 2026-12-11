@@ -651,8 +651,8 @@ export default function DashboardPage() {
                 )}
               </div>
               <p className="mt-1 text-sm text-zinc-600">
-                Create protected Paystack escrow links via AI chat, WhatsApp
-                paste, or voice notes.
+                Create protected Paystack escrow links from any chat, DM, typed
+                agreement, or voice note.
               </p>
             </div>
 

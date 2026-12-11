@@ -16,7 +16,7 @@ import {
 import { BRAND_NAME } from "@/lib/constants";
 import { SafeamLogo } from "@/components/SafeamLogo";
 
-type PreviewScenarioKey = "whatsapp" | "voice" | "chat";
+type PreviewScenarioKey = "dm" | "voice" | "service";
 
 interface PreviewScenario {
   label: string;
@@ -32,9 +32,9 @@ interface PreviewScenario {
 }
 
 const PREVIEW_SCENARIOS: Record<PreviewScenarioKey, PreviewScenario> = {
-  whatsapp: {
-    label: "WhatsApp Paste",
-    sourceTag: "Pasted WhatsApp Message",
+  dm: {
+    label: "Paste Chat / DM",
+    sourceTag: "Pasted Chat / DM (WhatsApp, IG, Jiji, X)",
     inputText:
       "Send 2 Nike Dunks size 43 to Lekki, ₦85,000 total, delivery Friday",
     item: "2x Nike Dunks (Size 43)",
@@ -45,8 +45,8 @@ const PREVIEW_SCENARIOS: Record<PreviewScenarioKey, PreviewScenario> = {
     milestone: "Locked Until Delivery",
   },
   voice: {
-    label: "Pidgin Voice",
-    sourceTag: "Voice Note (Nigerian Pidgin)",
+    label: "Voice Note",
+    sourceTag: "Voice Note (English or Pidgin)",
     inputText:
       "“Abeg send that iPhone 13 128GB UK used for 450k give Chinedu, 08031234567, Ikeja tomorrow.”",
     item: "iPhone 13 128GB (UK Used)",
@@ -57,23 +57,23 @@ const PREVIEW_SCENARIOS: Record<PreviewScenarioKey, PreviewScenario> = {
     isWarning: true,
     milestone: "Locked Until Inspection",
   },
-  chat: {
-    label: "Guided Chat",
-    sourceTag: "AI Guided Extraction",
+  service: {
+    label: "Freelance / Deal",
+    sourceTag: "Typed Agreement / Service Deal",
     inputText:
-      "Selling Ankara 3-piece Agbada for 65k to Ada (08098765432), 48hr express courier to Abuja.",
-    item: "Ankara 3-Piece Agbada",
-    amount: "₦65,000.00",
-    buyer: "Ada • 08098765432",
-    timeline: "48hr Express • Abuja",
+      "Landing page redesign for Tobi (08098765432), ₦150,000 total, 5-day delivery with Figma handoff.",
+    item: "Landing Page Redesign (Figma Handoff)",
+    amount: "₦150,000.00",
+    buyer: "Tobi • 08098765432",
+    timeline: "5-Day Delivery",
     riskLabel: "AI Risk Check: Low Risk",
-    milestone: "Locked Until Delivery",
+    milestone: "Locked Until Handoff",
   },
 };
 
 export default function LandingPage() {
   const [activePreview, setActivePreview] =
-    useState<PreviewScenarioKey>("whatsapp");
+    useState<PreviewScenarioKey>("dm");
   const scenario = PREVIEW_SCENARIOS[activePreview];
 
   return (
@@ -124,18 +124,19 @@ export default function LandingPage() {
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600" />
                 </span>
-                <span>AI-Powered Escrow for Social Commerce</span>
+                <span>AI-Powered Escrow for P2P &amp; Social Commerce</span>
               </div>
 
               <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-zinc-950 leading-[1.06]">
-                Turn WhatsApp chats into protected Paystack escrows in seconds.
+                Turn any chat, DM, or voice note into a protected Paystack
+                escrow in seconds.
               </h1>
 
               <p className="max-w-xl text-base sm:text-lg text-zinc-600 leading-relaxed">
-                Paste a WhatsApp or Instagram conversation, record a voice note in
-                English or Pidgin, or chat with AI. {BRAND_NAME} extracts the
-                deal terms and locks buyer funds safely via Paystack until
-                delivery is confirmed.
+                Closing a deal on WhatsApp, Instagram, Jiji, X, freelance chat,
+                or in person? Paste any conversation, record a voice note in
+                English or Pidgin, or chat with AI—{BRAND_NAME} locks buyer funds
+                safely via Paystack until delivery or milestone completion.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -300,7 +301,8 @@ export default function LandingPage() {
                 How {BRAND_NAME} Works
               </span>
               <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-zinc-950">
-                Built for Nigerian social commerce speed and zero-trust trades.
+                Built for Nigerian peer-to-peer deals, marketplaces, and
+                freelance trades.
               </h2>
             </div>
 
@@ -313,8 +315,9 @@ export default function LandingPage() {
                   Set Up Payouts Once
                 </h3>
                 <p className="text-sm text-zinc-600 leading-relaxed">
-                  Verify your Nigerian bank account via Paystack. Your store
-                  name and NUBAN payout details stay ready for every deal.
+                  Verify your Nigerian bank account via Paystack. Your store or
+                  service profile and NUBAN payout details stay ready for every
+                  deal.
                 </p>
               </div>
 
@@ -326,8 +329,9 @@ export default function LandingPage() {
                   Paste, Speak, or Chat
                 </h3>
                 <p className="text-sm text-zinc-600 leading-relaxed">
-                  AI extracts item specs, Naira price, and delivery terms from
-                  pasted chats or Pidgin/English voice notes.
+                  AI extracts product or service specs, Naira price, and
+                  delivery terms from social DMs, marketplace chats, typed
+                  agreements, or Pidgin/English voice notes.
                 </p>
               </div>
 
@@ -339,8 +343,8 @@ export default function LandingPage() {
                   Protected Settlement
                 </h3>
                 <p className="text-sm text-zinc-600 leading-relaxed">
-                  Buyer pays via Paystack; funds release only when delivery
-                  conditions are met.
+                  Buyer pays via Paystack; funds release only when agreed
+                  delivery or service conditions are met.
                 </p>
               </div>
             </div>

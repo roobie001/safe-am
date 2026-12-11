@@ -51,7 +51,7 @@ interface AiOrderAssistantProps {
 const INITIAL_ASSISTANT_MESSAGE: AssistantMessage = {
   id: "welcome",
   role: "assistant",
-  text: "Tell me what you're selling, paste a WhatsApp/Instagram chat, or record a voice note in English or Pidgin. I'll extract the escrow terms and check for missing clauses.",
+  text: "Describe the deal, paste a chat/DM from anywhere, or record a voice note in English or Pidgin. I'll extract the escrow terms and check for missing clauses.",
 };
 
 function getSupportedAudioMimeType(): string {
@@ -242,7 +242,7 @@ export function AiOrderAssistant({
       typeof MediaRecorder === "undefined"
     ) {
       setError(
-        "Voice recording is not supported in this browser. You can type or paste a WhatsApp chat instead."
+        "Voice recording is not supported in this browser. You can type or paste a chat/DM instead."
       );
       return;
     }
@@ -399,9 +399,7 @@ export function AiOrderAssistant({
     orderData.amount_ngn > 0;
 
   const placeholderText =
-    inputMode === "paste"
-      ? "Paste full WhatsApp or Instagram DM conversation here..."
-      : "Describe the deal (e.g. '2 Nike Dunks size 43 for 85k, buyer Tunde 08031234567, delivery Friday to Lekki')...";
+    "Describe the deal, paste a chat/DM from anywhere, or record a voice note...";
 
   return (
     <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 sm:p-6 shadow-xs space-y-4">
@@ -473,7 +471,7 @@ export function AiOrderAssistant({
           }`}
         >
           <ClipboardPaste className="h-3.5 w-3.5" />
-          <span>Paste WhatsApp</span>
+          <span>Paste Chat / DM</span>
         </button>
 
         <button
