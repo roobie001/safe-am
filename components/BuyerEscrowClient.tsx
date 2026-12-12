@@ -25,9 +25,11 @@ import { BRAND_NAME } from "@/lib/constants";
 import {
   type BuyerProfile,
   type DispatchInfo,
+  getBuyerOrderSecret,
   getOrderDispatchInfo,
   getOrderTimestamps,
   getSavedBuyerProfile,
+  saveBuyerOrderSecret,
   saveBuyerProfile,
   saveOrderDeliveryDetails,
   updateOrderTimestamps,
@@ -37,6 +39,28 @@ import { DisputeDrawer } from "@/components/DisputeDrawer";
 import { EscrowTracker } from "@/components/EscrowTracker";
 
 const PAYSTACK_PUBLIC_KEY = process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || "";
+
+function generateRandomBuyerKey(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256HexClient(raw: string): Promise<string> {
+  const encoded = new TextEncoder().encode(raw);
+  const digest = await crypto.subtle.digest("SHA-256", encoded);
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+function parseKeyFromHash(hash: string): string | null {
+  if (!hash) return null;
+  const cleaned = hash.startsWith("#") ? hash.slice(1) : hash;
+  const params = new URLSearchParams(cleaned);
+  const candidate = params.get("key")?.trim() || "";
+  return /^[0-9a-f]{64}$/i.test(candidate) ? candidate.toLowerCase() : null;
+}
 
 interface BuyerEscrowClientProps {
   orderId: string;
@@ -67,12 +91,24 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
   const [showDisputeDrawer, setShowDisputeDrawer] = useState(false);
   const [dispatchInfo, setDispatchInfo] = useState<DispatchInfo | null>(null);
   const [copiedReceipt, setCopiedReceipt] = useState(false);
+  const [buyerKey, setBuyerKey] = useState<string | null>(null);
+  const [copiedPrivateLink, setCopiedPrivateLink] = useState(false);
 
-  // Hydrate saved buyer profile & dispatch info on mount
+  // Hydrate saved buyer profile, dispatch info, and buyer secret on mount
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
       if (!active) return;
+
+      const hashKey = parseKeyFromHash(window.location.hash);
+      if (hashKey) {
+        saveBuyerOrderSecret(orderId, hashKey);
+        setBuyerKey(hashKey);
+      } else {
+        const storedKey = getBuyerOrderSecret(orderId);
+        if (storedKey) setBuyerKey(storedKey);
+      }
+
       const profile = getSavedBuyerProfile();
       if (profile) {
         setSavedBuyer(profile);
@@ -191,7 +227,7 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
     };
   }, [orderId]);
 
-  function handlePay(e: FormEvent) {
+  async function handlePay(e: FormEvent) {
     e.preventDefault();
     if (!order) return;
     setError(null);
@@ -232,6 +268,22 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
 
     setPaying(true);
 
+    let activeKey = buyerKey || getBuyerOrderSecret(order.id);
+    if (!activeKey) {
+      activeKey = generateRandomBuyerKey();
+      saveBuyerOrderSecret(order.id, activeKey);
+      setBuyerKey(activeKey);
+    }
+
+    let buyerKeyHash: string;
+    try {
+      buyerKeyHash = await sha256HexClient(activeKey);
+    } catch {
+      setError("Your browser does not support Web Crypto SHA-256.");
+      setPaying(false);
+      return;
+    }
+
     const total = Number(order.amount) + Number(order.delivery_fee || 0);
     const paystack = new PaystackPop();
 
@@ -245,10 +297,14 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
         buyer_name: activeName,
         buyer_phone: activePhone,
         delivery_address: activeAddress,
+        buyer_key_hash: buyerKeyHash,
       },
       onSuccess: async (response) => {
         const reference = response.reference || response.trxref;
         try {
+          if (typeof window !== "undefined" && activeKey) {
+            window.history.replaceState(null, "", `#key=${activeKey}`);
+          }
           if (reference) {
             const verification = await fetch("/api/verify-payment", {
               method: "POST",
@@ -312,12 +368,23 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
 
   async function handleReleaseFunds() {
     if (!order) return;
+    const activeKey = buyerKey || getBuyerOrderSecret(order.id);
+    if (!activeKey) {
+      setActionError(
+        "Missing private buyer authorization key. Open your saved private tracking link (#key=...) to release funds."
+      );
+      return;
+    }
+
     setBusy(true);
     setActionError(null);
     try {
       const res = await fetch(`/api/orders/${order.id}/release`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-buyer-key": activeKey,
+        },
         body: JSON.stringify({}),
       });
       const json = await res.json();
@@ -450,6 +517,22 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
     `Buyer: ${order.buyer_name || savedBuyer?.fullName || "Verified Buyer"}`,
     `Released: ${timestamps.releasedAt || "Confirmed"}`,
   ].join("\n");
+
+  const privateTrackingLink =
+    buyerKey && typeof window !== "undefined"
+      ? `${window.location.origin}/pay/${order.id}#key=${buyerKey}`
+      : null;
+
+  async function handleCopyPrivateLink() {
+    if (!privateTrackingLink) return;
+    try {
+      await navigator.clipboard.writeText(privateTrackingLink);
+      setCopiedPrivateLink(true);
+      setTimeout(() => setCopiedPrivateLink(false), 2500);
+    } catch {
+      // Ignore clipboard failures
+    }
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-zinc-950">
@@ -684,6 +767,39 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
                   storeName={order.seller_name}
                   riderDetails={dispatchInfo}
                 />
+
+                {privateTrackingLink && (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-2 shadow-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
+                        <Lock className="h-3.5 w-3.5 text-amber-700" />
+                        <span>Save This Private Tracking Link</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyPrivateLink}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-50 px-3 text-xs font-bold text-amber-900 transition"
+                      >
+                        {copiedPrivateLink ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            <span className="text-emerald-700">Saved</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>Copy Private Link</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-amber-800 leading-relaxed">
+                      This URL fragment holds your private buyer key required to
+                      confirm delivery or raise a dispute. Save or bookmark it—it
+                      is never sent to the seller.
+                    </p>
+                  </div>
+                )}
 
                 {order.status === "DISPATCHED" && (
                   <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-center justify-between shadow-xs">

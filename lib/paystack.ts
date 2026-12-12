@@ -109,7 +109,13 @@ export interface VerifiedTransaction {
   status: string;
   amount: number;
   currency: string;
-  metadata?: { order_id?: string } | null;
+  metadata?: {
+    order_id?: string;
+    buyer_name?: string;
+    buyer_phone?: string;
+    delivery_address?: string;
+    buyer_key_hash?: string;
+  } | null;
   paid_at?: string | null;
 }
 
@@ -166,4 +172,18 @@ export function initiateTransfer(input: {
     method: "POST",
     body: JSON.stringify({ source: "balance", ...input }),
   });
+}
+
+export interface VerifiedTransferData {
+  reference: string;
+  transfer_code: string;
+  status: string;
+  amount: number;
+  transferred_at?: string | null;
+}
+
+export function verifyTransfer(reference: string) {
+  return paystackFetch<{ status: boolean; message: string; data: VerifiedTransferData }>(
+    `/transfer/verify/${encodeURIComponent(reference)}`
+  );
 }

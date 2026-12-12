@@ -216,3 +216,21 @@ export function getOrderPayoutInfo(orderId: string): PayoutMetadata | null {
     return null;
   }
 }
+
+export function saveBuyerOrderSecret(orderId: string, secret: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(`safeam_buyer_key_${orderId}`, secret);
+  } catch (e) {
+    console.warn("Failed to save buyer secret:", e);
+  }
+}
+
+export function getBuyerOrderSecret(orderId: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(`safeam_buyer_key_${orderId}`);
+  } catch {
+    return null;
+  }
+}

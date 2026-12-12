@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PaystackError, verifyTransaction } from "@/lib/paystack";
+import { isSha256Hex } from "@/lib/crypto";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
@@ -66,10 +67,21 @@ async function verifyPayment(request: NextRequest, body?: Record<string, unknown
       return NextResponse.json({ success: false, error: "Order is no longer awaiting payment" }, { status: 409 });
     }
 
+    const buyerKeyHashRaw = transaction.metadata?.buyer_key_hash;
+    if (!isSha256Hex(buyerKeyHashRaw)) {
+      return NextResponse.json(
+        { success: false, error: "Verified transaction is missing buyer authorization metadata" },
+        { status: 409 }
+      );
+    }
+    const buyerKeyHash = buyerKeyHashRaw.toLowerCase();
+
     const { data: updated, error: updateError } = await admin
       .from("escrow_orders")
       .update({
         status: "HELD_IN_ESCROW",
+        paystack_reference: reference,
+        paid_at: transaction.paid_at || new Date().toISOString(),
       })
       .eq("id", order.id)
       .eq("status", "PENDING_PAYMENT")
@@ -82,6 +94,17 @@ async function verifyPayment(request: NextRequest, body?: Record<string, unknown
     }
     if (!updated) {
       return NextResponse.json({ success: false, error: "Order status changed during verification" }, { status: 409 });
+    }
+
+    // Store buyer_key_hash only on the PENDING_PAYMENT -> HELD_IN_ESCROW transition and never overwrite.
+    const { error: secretError } = await admin
+      .from("escrow_order_secrets")
+      .update({ buyer_key_hash: buyerKeyHash })
+      .eq("order_id", order.id)
+      .is("buyer_key_hash", null);
+
+    if (secretError) {
+      console.error(`[verify-payment] failed to store buyer_key_hash for ${order.id}:`, secretError.message);
     }
 
     return NextResponse.json({ success: true, status: updated.status });

@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { isSha256Hex } from "@/lib/crypto";
 import type { PayoutMetadata } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -13,8 +14,15 @@ interface PaystackWebhookEvent {
     transferred_at?: string | null;
     transfer_code?: string;
     amount?: number;
+    currency?: string;
     reason?: string;
-    metadata?: { order_id?: string; buyer_name?: string } | null;
+    metadata?: {
+      order_id?: string;
+      buyer_name?: string;
+      buyer_phone?: string;
+      delivery_address?: string;
+      buyer_key_hash?: string;
+    } | null;
   };
 }
 
@@ -66,6 +74,8 @@ export async function POST(request: NextRequest) {
         .from("escrow_orders")
         .update({
           status: "HELD_IN_ESCROW",
+          paystack_reference: reference || null,
+          paid_at: paid_at || new Date().toISOString(),
         })
         .eq("id", orderId)
         .eq("status", "PENDING_PAYMENT")
@@ -76,6 +86,14 @@ export async function POST(request: NextRequest) {
         console.error(`[paystack webhook] failed to update order ${orderId}:`, error.message);
         return NextResponse.json({ error: "Unable to update order" }, { status: 500 });
       } else if (data) {
+        const buyerKeyHashRaw = metadata?.buyer_key_hash;
+        if (isSha256Hex(buyerKeyHashRaw)) {
+          await admin
+            .from("escrow_order_secrets")
+            .update({ buyer_key_hash: buyerKeyHashRaw.toLowerCase() })
+            .eq("order_id", orderId)
+            .is("buyer_key_hash", null);
+        }
         console.log(
           `[paystack webhook] order ${orderId} funded. ref=${reference} paid_at=${paid_at ?? "unknown"}`
         );
