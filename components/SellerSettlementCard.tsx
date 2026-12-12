@@ -56,9 +56,11 @@ export function SellerSettlementCard({
   const netPayout = grossAmount * (1 - PLATFORM_FEE_RATE);
 
   const bankName = order.seller_bank || "Bank";
-  const maskedAcc = order.seller_account_number
-    ? maskAccountNumber(order.seller_account_number)
-    : "•••• Verified";
+  const maskedAcc =
+    order.seller_account_masked ||
+    (order.seller_account_number
+      ? maskAccountNumber(order.seller_account_number)
+      : "•••• Saved");
   const accountHolder = order.seller_account_name || order.seller_name;
 
   async function handleRetryPayout() {

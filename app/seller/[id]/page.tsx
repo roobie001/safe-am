@@ -26,13 +26,6 @@ import { maskAccountNumber } from "@/lib/banks";
 import { PLATFORM_FEE_RATE } from "@/lib/fees";
 import { BRAND_NAME } from "@/lib/constants";
 import {
-  type DispatchInfo,
-  type BuyerProfile,
-  type OrderDeliveryDetails,
-  getOrderDispatchInfo,
-  saveOrderDispatchInfo,
-  getSavedBuyerProfile,
-  getOrderDeliveryDetails,
   getOrderTimestamps,
   updateOrderTimestamps,
 } from "@/lib/storage";
@@ -66,13 +59,9 @@ export default function SellerPage({
   const [showDispatchModal, setShowDispatchModal] = useState(false);
   const [riderPhone, setRiderPhone] = useState("");
   const [trackingCode, setTrackingCode] = useState("");
-  const [dispatchInfo, setDispatchInfo] = useState<DispatchInfo | null>(null);
 
   // Dispute & Receipts
   const [showDisputeDrawer, setShowDisputeDrawer] = useState(false);
-  const [savedBuyer, setSavedBuyer] = useState<BuyerProfile | null>(null);
-  const [orderDelivery, setOrderDelivery] =
-    useState<OrderDeliveryDetails | null>(null);
   const [copiedAddress, setCopiedAddress] = useState(false);
 
   async function handleCopyAddress(text: string) {
@@ -149,8 +138,15 @@ export default function SellerPage({
     try {
       const res = await fetch(`/api/orders/${order.id}/dispatch`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sellerKey: sellerKeyParam }),
+        headers: {
+          "Content-Type": "application/json",
+          ...(sellerKeyParam ? { "x-seller-key": sellerKeyParam } : {}),
+        },
+        body: JSON.stringify({
+          sellerKey: sellerKeyParam,
+          riderPhone: riderPhone.trim(),
+          trackingCode: trackingCode.trim() || undefined,
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
@@ -158,21 +154,13 @@ export default function SellerPage({
         return;
       }
 
-      const info: DispatchInfo = {
-        riderPhone: riderPhone.trim(),
-        trackingCode: trackingCode.trim() || undefined,
+      updateOrderTimestamps(order.id, {
         dispatchedAt: new Date().toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
           day: "numeric",
           month: "short",
         }),
-      };
-      saveOrderDispatchInfo(order.id, info);
-      setDispatchInfo(info);
-
-      updateOrderTimestamps(order.id, {
-        dispatchedAt: info.dispatchedAt,
       });
 
       setOrder(json.order);
@@ -238,6 +226,13 @@ export default function SellerPage({
   const netPayout = total * (1 - PLATFORM_FEE_RATE);
   const isDisputed = order.status === "DISPUTED";
   const timestamps = getOrderTimestamps(order.id);
+  const riderDetails = order.rider_phone
+    ? {
+        riderPhone: order.rider_phone,
+        trackingCode: order.tracking_code ?? undefined,
+        dispatchedAt: "",
+      }
+    : null;
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-zinc-950">
@@ -349,7 +344,6 @@ export default function SellerPage({
                 />
                 <CompletedReceipt
                   order={order}
-                  buyerProfile={savedBuyer}
                   timestamps={timestamps}
                 />
               </div>
@@ -359,7 +353,7 @@ export default function SellerPage({
                 role="seller"
                 amount={total}
                 storeName={order.seller_name}
-                riderDetails={dispatchInfo}
+                riderDetails={riderDetails}
               />
             )}
 
@@ -417,27 +411,21 @@ export default function SellerPage({
                       Recipient
                     </span>
                     <span className="text-xs font-bold text-zinc-950">
-                      {order.buyer_name ||
-                        orderDelivery?.fullName ||
-                        savedBuyer?.fullName ||
-                        "Verified Customer"}
+                      {order.buyer_name || "Verified Customer"}
                     </span>
                   </div>
 
                   <div className="border-t border-zinc-200/70 pt-2">
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                        Doorstep Address &amp; Landmark
+                        Doorstep Address
                       </span>
                       <button
                         type="button"
                         onClick={() =>
                           handleCopyAddress(
-                            `${orderDelivery?.deliveryAddress || savedBuyer?.deliveryAddress || "Doorstep Address on file with Escrow"}${
-                              orderDelivery?.landmark || savedBuyer?.landmark
-                                ? ` (Landmark: ${orderDelivery?.landmark || savedBuyer?.landmark})`
-                                : ""
-                            }`
+                            order.delivery_address ||
+                              "Delivery address not specified"
                           )
                         }
                         className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-800 transition"
@@ -456,30 +444,17 @@ export default function SellerPage({
                       </button>
                     </div>
                     <p className="text-xs text-zinc-800 font-medium leading-relaxed">
-                      {orderDelivery?.deliveryAddress ||
-                        savedBuyer?.deliveryAddress ||
-                        "Doorstep Address on file with Escrow"}
+                      {order.delivery_address ||
+                        "Delivery address not specified"}
                     </p>
-                    {(orderDelivery?.landmark || savedBuyer?.landmark) && (
-                      <p className="text-[11px] text-zinc-500 mt-1 font-mono">
-                        Landmark:{" "}
-                        {orderDelivery?.landmark || savedBuyer?.landmark}
-                      </p>
-                    )}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
                   <a
                     href={
-                      order.buyer_phone ||
-                      orderDelivery?.phoneNumber ||
-                      savedBuyer?.phoneNumber
-                        ? `tel:${(
-                            order.buyer_phone ||
-                            orderDelivery?.phoneNumber ||
-                            savedBuyer?.phoneNumber
-                          )?.replace(/\D/g, "")}`
+                      order.buyer_phone
+                        ? `tel:${order.buyer_phone.replace(/\D/g, "")}`
                         : "#"
                     }
                     className="flex-1 h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-bold text-zinc-900 transition flex items-center justify-center gap-1.5"
@@ -490,22 +465,17 @@ export default function SellerPage({
 
                   <a
                     href={(() => {
-                      const rawDigits = (
-                        order.buyer_phone ||
-                        orderDelivery?.phoneNumber ||
-                        savedBuyer?.phoneNumber ||
+                      const rawDigits = (order.buyer_phone || "").replace(
+                        /\D/g,
                         ""
-                      ).replace(/\D/g, "");
+                      );
                       const intlPhone = rawDigits.startsWith("0")
                         ? `234${rawDigits.slice(1)}`
                         : rawDigits;
                       return intlPhone
                         ? `https://wa.me/${intlPhone}?text=${encodeURIComponent(
                             `Hello ${
-                              order.buyer_name ||
-                              orderDelivery?.fullName ||
-                              savedBuyer?.fullName ||
-                              "Customer"
+                              order.buyer_name || "Customer"
                             }, regarding your order for "${order.item_title}" on ${BRAND_NAME} Escrow:`
                           )}`
                         : "#";
@@ -543,23 +513,23 @@ export default function SellerPage({
                   </span>
                 </div>
 
-                {dispatchInfo?.riderPhone && (
+                {order.rider_phone && (
                   <div className="flex items-center justify-between rounded-xl bg-zinc-50 border border-zinc-200/80 p-3 text-xs">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block">
                         Rider Contact
                       </span>
                       <span className="font-mono font-bold text-zinc-950 tabular-nums">
-                        {dispatchInfo.riderPhone}
+                        {order.rider_phone}
                       </span>
-                      {dispatchInfo.trackingCode && (
+                      {order.tracking_code && (
                         <span className="text-[11px] text-zinc-500 block font-mono mt-0.5">
-                          Waybill: {dispatchInfo.trackingCode}
+                          Waybill: {order.tracking_code}
                         </span>
                       )}
                     </div>
                     <a
-                      href={`tel:${dispatchInfo.riderPhone.replace(/\D/g, "")}`}
+                      href={`tel:${order.rider_phone.replace(/\D/g, "")}`}
                       className="h-8 px-3 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-xs font-bold text-white flex items-center gap-1 transition"
                     >
                       <PhoneCall className="h-3 w-3" />

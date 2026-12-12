@@ -24,14 +24,11 @@ import { formatNaira, getDeliveryHandoverPin } from "@/lib/format";
 import { BRAND_NAME } from "@/lib/constants";
 import {
   type BuyerProfile,
-  type DispatchInfo,
   getBuyerOrderSecret,
-  getOrderDispatchInfo,
   getOrderTimestamps,
   getSavedBuyerProfile,
   saveBuyerOrderSecret,
   saveBuyerProfile,
-  saveOrderDeliveryDetails,
   updateOrderTimestamps,
 } from "@/lib/storage";
 import { SafeamLogo } from "@/components/SafeamLogo";
@@ -89,7 +86,6 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showDisputeDrawer, setShowDisputeDrawer] = useState(false);
-  const [dispatchInfo, setDispatchInfo] = useState<DispatchInfo | null>(null);
   const [copiedReceipt, setCopiedReceipt] = useState(false);
   const [buyerKey, setBuyerKey] = useState<string | null>(null);
   const [copiedPrivateLink, setCopiedPrivateLink] = useState(false);
@@ -117,9 +113,6 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
         setBuyerPhone(profile.phoneNumber || "");
         setDeliveryAddress(profile.deliveryAddress || "");
       }
-
-      const dInfo = getOrderDispatchInfo(orderId);
-      if (dInfo) setDispatchInfo(dInfo);
 
       try {
         const trackingUrl = `${window.location.origin}/pay/${orderId}`;
@@ -331,12 +324,6 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
             }
           }
 
-          saveOrderDeliveryDetails(order.id, {
-            fullName: activeName,
-            phoneNumber: activePhone,
-            deliveryAddress: activeAddress,
-          });
-
           updateOrderTimestamps(order.id, {
             depositedAt: new Date().toLocaleTimeString([], {
               hour: "2-digit",
@@ -495,16 +482,19 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
   const escrowReference =
     order.paystack_reference || `#${order.id.slice(0, 8).toUpperCase()}`;
 
-  // Show non-JSON terms note if stored, otherwise standard escrow protection terms
-  const rawNote =
-    order.product_name && !order.product_name.trim().startsWith("{")
-      ? order.product_name.trim()
-      : null;
   const termsNote =
-    rawNote ||
+    order.delivery_note?.trim() ||
     (deliveryFee > 0
       ? "Courier delivery included. Funds remain locked in Paystack escrow until you confirm receipt."
       : "Funds remain locked in Paystack escrow until agreed delivery or service terms are fulfilled.");
+
+  const riderDetails = order.rider_phone
+    ? {
+        riderPhone: order.rider_phone,
+        trackingCode: order.tracking_code ?? undefined,
+        dispatchedAt: "",
+      }
+    : null;
 
   const isDisputed = order.status === "DISPUTED";
   const isSettled = order.status === "FUNDS_RELEASED";
@@ -772,7 +762,7 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
                   role="buyer"
                   amount={total}
                   storeName={order.seller_name}
-                  riderDetails={dispatchInfo}
+                  riderDetails={riderDetails}
                 />
 
                 {privateTrackingLink && (

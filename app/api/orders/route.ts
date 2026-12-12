@@ -9,6 +9,7 @@ interface CreateOrderBody {
   item_title?: string;
   amount?: number;
   delivery_fee?: number;
+  delivery_note?: string;
   seller_name?: string;
   seller_phone?: string;
   seller_bank_code?: string;
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest) {
     item_title,
     amount,
     delivery_fee = 0,
+    delivery_note,
     seller_name,
     seller_phone,
     seller_bank_code,
@@ -100,6 +102,7 @@ export async function POST(request: NextRequest) {
         item_title: item_title.trim(),
         amount,
         delivery_fee,
+        delivery_note: delivery_note?.trim() || null,
         seller_name: seller_name.trim(),
         seller_phone: seller_phone.trim(),
         seller_bank: sellerBankName,
@@ -145,10 +148,11 @@ export async function POST(request: NextRequest) {
       sellerKey: sellerSecretKey,
       total_amount: totalAmount,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("[orders] full server error stack:", error);
+    const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json(
-      { success: false, error: `Server Error: ${error.message || error}` },
+      { success: false, error: `Server Error: ${message}` },
       { status: 500 },
     );
   }

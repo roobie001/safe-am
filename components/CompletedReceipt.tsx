@@ -60,13 +60,13 @@ Amount: ${formatNaira(total)}
 
 MERCHANT DETAILS:
 - Name: ${order.seller_name}
-- Bank: ${order.seller_bank || "Bank"} (${order.seller_account_number ? maskAccountNumber(order.seller_account_number) : "Verified"})
-- Contact: ${order.seller_phone}
+- Bank: ${order.seller_bank || "Bank"} (${order.seller_account_masked || (order.seller_account_number ? maskAccountNumber(order.seller_account_number) : "Saved")})
+- Contact: ${order.seller_phone || "On file"}
 
 BUYER DETAILS:
 - Name: ${order.buyer_name || buyerProfile?.fullName || "Verified Buyer"}
 - Phone: ${order.buyer_phone || buyerProfile?.phoneNumber || "On file"}
-- Delivery: ${buyerProfile?.deliveryAddress || "Doorstep Delivery Verified"}
+- Delivery: ${order.delivery_address || buyerProfile?.deliveryAddress || "Doorstep Delivery Verified"}
 
 TIMELINE AUDIT:
 - Deposited into Vault: ${depositedTime}
@@ -163,9 +163,10 @@ Protected by ${VAULT_NAME}
             </div>
             <div className="text-zinc-600 font-mono text-[11px] tabular-nums">
               {order.seller_bank || "Bank"} &middot;{" "}
-              {order.seller_account_number
-                ? maskAccountNumber(order.seller_account_number)
-                : "Verified"}
+              {order.seller_account_masked ||
+                (order.seller_account_number
+                  ? maskAccountNumber(order.seller_account_number)
+                  : "Saved")}
             </div>
           </div>
 
@@ -178,7 +179,9 @@ Protected by ${VAULT_NAME}
               {order.buyer_name || buyerProfile?.fullName || "Verified Buyer"}
             </div>
             <div className="text-zinc-600 text-[11px] truncate">
-              {buyerProfile?.deliveryAddress || "Doorstep delivery confirmed"}
+              {order.delivery_address ||
+                buyerProfile?.deliveryAddress ||
+                "Doorstep delivery confirmed"}
             </div>
           </div>
         </div>

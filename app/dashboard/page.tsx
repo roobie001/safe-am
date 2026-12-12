@@ -46,6 +46,7 @@ import {
 
 interface CreateOrderResult {
   orderId: string;
+  sellerKey?: string;
   itemTitle: string;
   buyerUrl: string;
   sellerUrl: string;
@@ -355,6 +356,9 @@ export default function DashboardPage() {
           item_title: input.itemTitle.trim(),
           amount: input.amount,
           delivery_fee: input.deliveryFee,
+          ...(input.deliveryNote?.trim()
+            ? { delivery_note: input.deliveryNote.trim() }
+            : {}),
           seller_name: activeSellerName,
           seller_phone: activeSellerPhone,
           seller_bank_code: activeBankCode,
@@ -376,6 +380,7 @@ export default function DashboardPage() {
 
       const savedOrder: CreateOrderResult = {
         orderId: json.id,
+        sellerKey: json.sellerKey,
         itemTitle: input.itemTitle.trim(),
         buyerUrl: `${window.location.origin}/pay/${json.id}`,
         sellerUrl: `${window.location.origin}/seller/${json.id}?key=${json.sellerKey}`,
