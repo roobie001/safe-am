@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
 
   // 1. Charge Success (Buyer Paid into Escrow Vault)
   if (event.event === "charge.success") {
-    const { reference, paid_at, metadata } = event.data;
+    const { reference, paid_at, amount, currency, metadata } = event.data;
     const orderId = metadata?.order_id;
 
     if (!orderId) {
@@ -70,12 +70,50 @@ export async function POST(request: NextRequest) {
     }
 
     try {
+      const { data: order, error: orderFetchError } = await admin
+        .from("escrow_orders")
+        .select("id, amount, delivery_fee, status")
+        .eq("id", orderId)
+        .maybeSingle();
+
+      if (orderFetchError || !order) {
+        console.warn(`[paystack webhook] charge.success order not found (${orderId})`);
+        return NextResponse.json({ received: true }, { status: 200 });
+      }
+
+      const expectedKobo = Math.round(
+        (Number(order.amount) + Number(order.delivery_fee || 0)) * 100
+      );
+
+      if (currency !== "NGN" || amount !== expectedKobo) {
+        console.warn(
+          `[paystack webhook] charge.success mismatch for order ${orderId}: currency=${currency} amount=${amount} expected=${expectedKobo}`
+        );
+        return NextResponse.json({ received: true }, { status: 200 });
+      }
+
+      const metaBuyerName =
+        typeof metadata?.buyer_name === "string"
+          ? metadata.buyer_name.trim() || null
+          : null;
+      const metaBuyerPhone =
+        typeof metadata?.buyer_phone === "string"
+          ? metadata.buyer_phone.trim() || null
+          : null;
+      const metaDeliveryAddress =
+        typeof metadata?.delivery_address === "string"
+          ? metadata.delivery_address.trim() || null
+          : null;
+
       const { data, error } = await admin
         .from("escrow_orders")
         .update({
           status: "HELD_IN_ESCROW",
           paystack_reference: reference || null,
           paid_at: paid_at || new Date().toISOString(),
+          ...(metaBuyerName ? { buyer_name: metaBuyerName } : {}),
+          ...(metaBuyerPhone ? { buyer_phone: metaBuyerPhone } : {}),
+          ...(metaDeliveryAddress ? { delivery_address: metaDeliveryAddress } : {}),
         })
         .eq("id", orderId)
         .eq("status", "PENDING_PAYMENT")

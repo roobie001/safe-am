@@ -76,12 +76,28 @@ async function verifyPayment(request: NextRequest, body?: Record<string, unknown
     }
     const buyerKeyHash = buyerKeyHashRaw.toLowerCase();
 
+    const metaBuyerName =
+      typeof transaction.metadata?.buyer_name === "string"
+        ? transaction.metadata.buyer_name.trim() || null
+        : null;
+    const metaBuyerPhone =
+      typeof transaction.metadata?.buyer_phone === "string"
+        ? transaction.metadata.buyer_phone.trim() || null
+        : null;
+    const metaDeliveryAddress =
+      typeof transaction.metadata?.delivery_address === "string"
+        ? transaction.metadata.delivery_address.trim() || null
+        : null;
+
     const { data: updated, error: updateError } = await admin
       .from("escrow_orders")
       .update({
         status: "HELD_IN_ESCROW",
         paystack_reference: reference,
         paid_at: transaction.paid_at || new Date().toISOString(),
+        ...(metaBuyerName ? { buyer_name: metaBuyerName } : {}),
+        ...(metaBuyerPhone ? { buyer_phone: metaBuyerPhone } : {}),
+        ...(metaDeliveryAddress ? { delivery_address: metaDeliveryAddress } : {}),
       })
       .eq("id", order.id)
       .eq("status", "PENDING_PAYMENT")

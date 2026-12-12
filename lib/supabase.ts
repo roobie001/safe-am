@@ -1,18 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey =
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-
-if (!supabaseUrl || !supabaseKey) {
-  throw new Error(
-    "Missing Supabase env vars: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) in .env.local"
-  );
-}
-
-export const supabase = createClient(supabaseUrl, supabaseKey);
-
 export type EscrowStatus =
   | "PENDING_PAYMENT"
   | "HELD_IN_ESCROW"
@@ -38,16 +23,22 @@ export type EscrowOrder = {
   item_title: string;
   amount: number;
   delivery_fee: number;
+  delivery_note?: string | null;
+  delivery_address?: string | null;
+  rider_phone?: string | null;
+  tracking_code?: string | null;
   seller_name: string;
-  seller_phone: string;
-  seller_bank: string | null;
-  seller_bank_code: string | null;
-  seller_account_number: string | null;
+  seller_phone?: string;
+  seller_bank?: string | null;
+  seller_bank_code?: string | null;
+  seller_account_number?: string | null;
+  seller_account_masked?: string | null;
   seller_account_name?: string | null;
-  buyer_name: string | null;
-  buyer_phone: string | null;
+  buyer_name?: string | null;
+  buyer_phone?: string | null;
   status: EscrowStatus;
-  product_name?: string | null; // Stores JSON serialized PayoutMetadata
+  product_name?: string | null;
+  payout?: PayoutMetadata | null;
   paystack_reference?: string | null;
   paid_at?: string | null;
   transfer_code?: string | null;
@@ -55,7 +46,12 @@ export type EscrowOrder = {
   created_at: string;
 };
 
-export function parsePayoutMetadata(order: EscrowOrder): PayoutMetadata | null {
+export function parsePayoutMetadata(
+  order: Pick<EscrowOrder, "product_name" | "payout">
+): PayoutMetadata | null {
+  if (order.payout && order.payout.payout_status) {
+    return order.payout;
+  }
   if (order.product_name) {
     try {
       const parsed = JSON.parse(order.product_name);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import PaystackPop from "@paystack/inline-js";
 import confetti from "canvas-confetti";
@@ -19,7 +19,7 @@ import {
   TriangleAlert,
   User,
 } from "lucide-react";
-import { supabase, type EscrowOrder } from "@/lib/supabase";
+import type { EscrowOrder } from "@/lib/supabase";
 import { formatNaira, getDeliveryHandoverPin } from "@/lib/format";
 import { BRAND_NAME } from "@/lib/constants";
 import {
@@ -152,6 +152,36 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
     };
   }, [orderId]);
 
+  const fetchOrder = useCallback(
+    async (explicitBuyerKey?: string | null) => {
+      try {
+        const activeKey =
+          explicitBuyerKey ?? buyerKey ?? getBuyerOrderSecret(orderId);
+        const headers: HeadersInit = activeKey
+          ? { "x-buyer-key": activeKey }
+          : {};
+        const res = await fetch(`/api/orders/${orderId}`, {
+          headers,
+          cache: "no-store",
+        });
+        if (res.status === 404) {
+          setNotFound(true);
+          return null;
+        }
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.success && json.order) {
+          setOrder(json.order);
+          setNotFound(false);
+          return json.order as EscrowOrder;
+        }
+      } catch (err) {
+        console.error("Failed to fetch order:", err);
+      }
+      return null;
+    },
+    [orderId, buyerKey]
+  );
+
   // Verify payment if returning with a Paystack ?reference= parameter
   useEffect(() => {
     if (!referenceParam) return;
@@ -166,12 +196,7 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
         });
         if (!active) return;
         if (res.ok) {
-          const { data } = await supabase
-            .from("escrow_orders")
-            .select("*")
-            .eq("id", orderId)
-            .maybeSingle();
-          if (active && data) setOrder(data);
+          await fetchOrder();
         }
       } catch (err) {
         console.error("Failed to verify Paystack payment from URL:", err);
@@ -182,50 +207,35 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
     return () => {
       active = false;
     };
-  }, [orderId, referenceParam]);
+  }, [orderId, referenceParam, fetchOrder]);
 
-  // Load order and subscribe to realtime updates from Supabase
+  // Load order and poll GET /api/orders/[id] every 3s for automatic live updates
   useEffect(() => {
     let active = true;
 
     async function load() {
-      const { data } = await supabase
-        .from("escrow_orders")
-        .select("*")
-        .eq("id", orderId)
-        .maybeSingle();
-      if (!active) return;
-      if (!data) {
-        setNotFound(true);
-      } else {
-        setOrder(data);
-      }
-      setLoading(false);
+      await fetchOrder();
+      if (active) setLoading(false);
     }
 
     void load();
 
-    const channel = supabase
-      .channel(`buyer_escrow_orders:${orderId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "escrow_orders",
-          filter: `id=eq.${orderId}`,
-        },
-        (payload) => {
-          if (active) setOrder(payload.new as EscrowOrder);
-        }
-      )
-      .subscribe();
+    let pollInFlight = false;
+    const poll = setInterval(async () => {
+      if (pollInFlight) return;
+      pollInFlight = true;
+      try {
+        if (active) await fetchOrder();
+      } finally {
+        pollInFlight = false;
+      }
+    }, 3000);
 
     return () => {
       active = false;
-      void supabase.removeChannel(channel);
+      clearInterval(poll);
     };
-  }, [orderId]);
+  }, [fetchOrder]);
 
   async function handlePay(e: FormEvent) {
     e.preventDefault();
@@ -336,23 +346,7 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
             }),
           });
 
-          await supabase
-            .from("escrow_orders")
-            .update({
-              buyer_name: activeName,
-              buyer_phone: activePhone,
-            })
-            .eq("id", order.id);
-
-          const { data: refreshed } = await supabase
-            .from("escrow_orders")
-            .select("*")
-            .eq("id", order.id)
-            .maybeSingle();
-
-          if (refreshed) {
-            setOrder(refreshed);
-          }
+          await fetchOrder(activeKey);
         } catch (err) {
           console.error("Failed to verify Paystack payment:", err);
           setError("Could not confirm payment verification. Please refresh.");
@@ -419,21 +413,34 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
 
   async function handleRaiseDispute() {
     if (!order) return;
+    const activeKey = buyerKey || getBuyerOrderSecret(order.id);
+    if (!activeKey) {
+      setActionError(
+        "Missing private buyer authorization key. Open your saved private tracking link (#key=...) to raise a dispute."
+      );
+      return;
+    }
+
     setBusy(true);
     setActionError(null);
     try {
-      const { data, error: updateErr } = await supabase
-        .from("escrow_orders")
-        .update({ status: "DISPUTED" })
-        .eq("id", order.id)
-        .select("*")
-        .maybeSingle();
+      const res = await fetch(`/api/orders/${order.id}/dispute`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-buyer-key": activeKey,
+        },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json();
 
-      if (updateErr || !data) {
-        setActionError("Could not pause payout for dispute. Please try again.");
+      if (!res.ok || !json.success || !json.order) {
+        setActionError(
+          json.error ?? "Could not pause payout for dispute. Please try again."
+        );
         return;
       }
-      setOrder(data);
+      setOrder(json.order);
       setShowDisputeDrawer(true);
     } catch {
       setActionError("Network error while raising dispute.");

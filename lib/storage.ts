@@ -234,3 +234,44 @@ export function getBuyerOrderSecret(orderId: string): string | null {
     return null;
   }
 }
+
+export interface StoredOrderKeyPair {
+  orderId: string;
+  sellerKey: string;
+}
+
+export function getSavedOrderSellerPairs(): StoredOrderKeyPair[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw =
+      localStorage.getItem("safeam_recent_orders") ||
+      localStorage.getItem("mediopoint_recent_orders") ||
+      "[]";
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const pairs: StoredOrderKeyPair[] = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== "object") continue;
+      const orderId =
+        typeof entry.orderId === "string" ? entry.orderId.trim() : "";
+      let sellerKey =
+        typeof entry.sellerKey === "string" ? entry.sellerKey.trim() : "";
+      if (!sellerKey && typeof entry.sellerUrl === "string") {
+        try {
+          sellerKey =
+            new URL(entry.sellerUrl, window.location.origin).searchParams.get(
+              "key"
+            )?.trim() || "";
+        } catch {
+          sellerKey = "";
+        }
+      }
+      if (orderId && sellerKey) {
+        pairs.push({ orderId, sellerKey });
+      }
+    }
+    return pairs;
+  } catch {
+    return [];
+  }
+}

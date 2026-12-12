@@ -26,7 +26,6 @@ import { NIGERIAN_BANKS, maskAccountNumber } from "@/lib/banks";
 import { PLATFORM_FEE_RATE } from "@/lib/fees";
 import { BRAND_NAME, VAULT_NAME } from "@/lib/constants";
 import {
-  supabase,
   type EscrowOrder,
   type EscrowStatus,
   parsePayoutMetadata,
@@ -36,6 +35,7 @@ import {
   getSavedSellerProfile,
   saveSellerProfile,
   getOrderPayoutInfo,
+  getSavedOrderSellerPairs,
 } from "@/lib/storage";
 import { SafeamLogo } from "@/components/SafeamLogo";
 import { SellerDashboard } from "@/components/SellerDashboard";
@@ -144,34 +144,26 @@ export default function DashboardPage() {
 
   const payoutCardRef = useRef<HTMLDivElement | null>(null);
 
-  const loadLedger = useCallback(async (profile: SellerProfile | null) => {
+  const loadLedger = useCallback(async () => {
     setLoadingLedger(true);
     try {
-      let query = supabase
-        .from("escrow_orders")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(20);
-
-      const phoneDigits = (profile?.whatsappNumber || "").replace(/\D/g, "");
-      const accDigits = (profile?.accountNumber || "").trim();
-
-      if (phoneDigits && accDigits) {
-        query = query.or(
-          `seller_phone.ilike.%${phoneDigits}%,seller_account_number.eq.${accDigits}`
-        );
-      } else if (phoneDigits) {
-        query = query.ilike("seller_phone", `%${phoneDigits}%`);
-      } else if (accDigits) {
-        query = query.eq("seller_account_number", accDigits);
+      const pairs = getSavedOrderSellerPairs();
+      if (pairs.length === 0) {
+        setLedgerOrders([]);
+        return;
       }
 
-      const { data, error: queryError } = await query;
-      if (!queryError && data) {
-        setLedgerOrders(data);
+      const res = await fetch("/api/orders/list", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orders: pairs }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && Array.isArray(json.orders)) {
+        setLedgerOrders(json.orders);
       }
     } catch {
-      // Gracefully fall back to local recent orders when Supabase is not configured yet
+      // Gracefully keep local recent orders on transient network error
     } finally {
       setLoadingLedger(false);
     }
@@ -207,7 +199,7 @@ export default function DashboardPage() {
         localStorage.removeItem(RECENT_ORDERS_KEY);
       }
 
-      void loadLedger(profile);
+      void loadLedger();
     });
 
     return () => {
@@ -298,7 +290,7 @@ export default function DashboardPage() {
     saveSellerProfile(newProfile);
     setSavedProfile(newProfile);
     setIsEditingProfile(false);
-    void loadLedger(newProfile);
+    void loadLedger();
   }
 
   async function createEscrowOrder(input: {
@@ -409,7 +401,7 @@ export default function DashboardPage() {
       }
 
       setResult(savedOrder);
-      void loadLedger(newProfile);
+      void loadLedger();
     } catch {
       setError(
         "Something went wrong. Please check your connection and try again."
@@ -593,7 +585,7 @@ export default function DashboardPage() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => void loadLedger(savedProfile)}
+              onClick={() => void loadLedger()}
               disabled={loadingLedger}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 px-3 text-xs font-semibold text-zinc-700 transition"
               title="Refresh ledger"

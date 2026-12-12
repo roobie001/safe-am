@@ -9,21 +9,21 @@ import {
   CheckCircle2,
   Copy,
   RefreshCw,
-  Landmark,
   ShieldCheck,
   Check,
-  Phone,
-  Store,
   Loader2,
 } from "lucide-react";
 import { formatNaira } from "@/lib/format";
 import { PLATFORM_FEE_RATE } from "@/lib/fees";
 import {
-  supabase,
   type EscrowOrder,
   parsePayoutMetadata,
 } from "@/lib/supabase";
-import { getSavedSellerProfile, getOrderPayoutInfo } from "@/lib/storage";
+import {
+  getSavedSellerProfile,
+  getOrderPayoutInfo,
+  getSavedOrderSellerPairs,
+} from "@/lib/storage";
 
 interface SellerDashboardProps {
   isOpen: boolean;
@@ -31,25 +31,20 @@ interface SellerDashboardProps {
 }
 
 export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
-  const [phoneSearch, setPhoneSearch] = useState("");
-  const [accountSearch, setAccountSearch] = useState("");
   const [sellerName, setSellerName] = useState("");
   const [orders, setOrders] = useState<EscrowOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Initialize from saved seller profile
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
     Promise.resolve().then(() => {
       if (!active) return;
       const profile = getSavedSellerProfile();
-      if (profile) {
-        if (profile.whatsappNumber) setPhoneSearch(profile.whatsappNumber);
-        if (profile.accountNumber) setAccountSearch(profile.accountNumber);
-        if (profile.businessName) setSellerName(profile.businessName);
+      if (profile?.businessName) {
+        setSellerName(profile.businessName);
       }
     });
     return () => {
@@ -60,29 +55,20 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
-      let query = supabase
-        .from("escrow_orders")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      const phoneDigits = phoneSearch.replace(/\D/g, "");
-      const accDigits = accountSearch.trim();
-
-      if (phoneDigits && accDigits) {
-        query = query.or(
-          `seller_phone.ilike.%${phoneDigits}%,seller_account_number.eq.${accDigits}`
-        );
-      } else if (phoneDigits) {
-        query = query.ilike("seller_phone", `%${phoneDigits}%`);
-      } else if (accDigits) {
-        query = query.eq("seller_account_number", accDigits);
-      } else {
-        query = query.limit(10);
+      const pairs = getSavedOrderSellerPairs();
+      if (pairs.length === 0) {
+        setOrders([]);
+        return;
       }
 
-      const { data, error } = await query;
-      if (!error && data) {
-        setOrders(data);
+      const res = await fetch("/api/orders/list", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orders: pairs }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && Array.isArray(json.orders)) {
+        setOrders(json.orders);
       }
     } catch (err) {
       console.warn("Failed to load seller orders:", err);
@@ -90,9 +76,8 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [phoneSearch, accountSearch]);
+  }, []);
 
-  // Fetch orders when query params change or on open
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
@@ -120,7 +105,6 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
     }
   }
 
-  // Calculate Summary Metrics
   const { heldInEscrow, pendingSettlement, totalSettled } = useMemo(() => {
     let held = 0;
     let pending = 0;
@@ -166,12 +150,12 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
                 <span>Seller Payout &amp; Balance Ledger</span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                  LIVE
+                  VERIFIED
                 </span>
               </h2>
               <p className="text-xs text-zinc-500">
-                {sellerName ? `${sellerName} • ` : ""}Paystack escrow through
-                interbank settlement
+                {sellerName ? `${sellerName} • ` : ""}Authorized orders created
+                on this device
               </p>
             </div>
           </div>
@@ -201,53 +185,6 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
 
         {/* Scrollable Content Body */}
         <div className="flex-1 overflow-y-auto bg-[#FAFAFA] px-5 py-4 space-y-4">
-          {/* Vendor Quick Lookup Bar */}
-          <div className="rounded-xl border border-zinc-200/80 bg-white p-3.5 shadow-xs space-y-2.5">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-bold uppercase tracking-wider text-zinc-600 flex items-center gap-1.5">
-                <Store className="h-3.5 w-3.5 text-emerald-600" />
-                <span>Vendor Account Filter</span>
-              </span>
-              <span className="text-[10px] text-zinc-400 font-mono">
-                Auto-filtered
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[10px] uppercase tracking-wider font-bold text-zinc-500 block mb-1">
-                  Vendor Phone
-                </label>
-                <div className="relative">
-                  <Phone className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
-                  <input
-                    type="text"
-                    value={phoneSearch}
-                    onChange={(e) => setPhoneSearch(e.target.value)}
-                    placeholder="08012345678"
-                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs font-mono text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[10px] uppercase tracking-wider font-bold text-zinc-500 block mb-1">
-                  NUBAN Account Number
-                </label>
-                <div className="relative">
-                  <Landmark className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
-                  <input
-                    type="text"
-                    value={accountSearch}
-                    onChange={(e) => setAccountSearch(e.target.value)}
-                    placeholder="10-digit Account"
-                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs font-mono text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 focus:bg-white"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
           {/* 3 Summary Metric Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs space-y-1">
@@ -299,7 +236,7 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
-                Vendor Transactions ({orders.length})
+                Authorized Transactions ({orders.length})
               </h3>
               <span className="text-[11px] text-zinc-500">
                 Sorted by most recent
@@ -322,8 +259,8 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
                   No Escrow Deals Found
                 </h4>
                 <p className="text-xs text-zinc-500 max-w-xs mx-auto">
-                  Create an escrow link from the dashboard to start receiving
-                  protected payments.
+                  Create an escrow link from the dashboard to view and track
+                  your authorized deals.
                 </p>
               </div>
             ) : (
@@ -427,8 +364,8 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
                             Bank Destination
                           </span>
                           <span className="text-[11px] text-zinc-700 font-mono">
-                            {order.seller_bank || "Bank"} &middot; ••••{" "}
-                            {order.seller_account_number?.slice(-4) || "0000"}
+                            {order.seller_bank || "Bank"} &middot;{" "}
+                            {order.seller_account_masked || "Verified"}
                           </span>
                         </div>
                       </div>

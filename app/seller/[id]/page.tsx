@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -21,7 +21,7 @@ import {
   ArrowLeft,
   Clock,
 } from "lucide-react";
-import { supabase, type EscrowOrder } from "@/lib/supabase";
+import type { EscrowOrder } from "@/lib/supabase";
 import { maskAccountNumber } from "@/lib/banks";
 import { PLATFORM_FEE_RATE } from "@/lib/fees";
 import { BRAND_NAME } from "@/lib/constants";
@@ -85,65 +85,37 @@ export default function SellerPage({
     }
   }
 
-  // Verify seller secret key server-side
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      if (!sellerKeyParam) {
-        if (active) setIsSeller(false);
+  const fetchSellerOrder = useCallback(async () => {
+    try {
+      const headers: HeadersInit = sellerKeyParam
+        ? { "x-seller-key": sellerKeyParam }
+        : {};
+      const res = await fetch(`/api/orders/${id}`, {
+        headers,
+        cache: "no-store",
+      });
+      if (res.status === 404) {
+        setNotFound(true);
         return;
       }
-      try {
-        const res = await fetch(
-          `/api/orders/${id}/verify-seller?key=${encodeURIComponent(sellerKeyParam)}`
-        );
-        const json = await res.json();
-        if (active) setIsSeller(Boolean(json.isSeller));
-      } catch {
-        if (active) setIsSeller(false);
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.order) {
+        setOrder(json.order);
+        setIsSeller(json.role === "seller");
+        setNotFound(false);
       }
-    })();
-    return () => {
-      active = false;
-    };
+    } catch (error) {
+      console.error("Failed to refresh seller order:", error);
+    }
   }, [id, sellerKeyParam]);
 
-  // Load dispatch and buyer info
-  useEffect(() => {
-    let active = true;
-    Promise.resolve().then(() => {
-      if (!active) return;
-      const dInfo = getOrderDispatchInfo(id);
-      if (dInfo) setDispatchInfo(dInfo);
-
-      const bProfile = getSavedBuyerProfile();
-      if (bProfile) setSavedBuyer(bProfile);
-
-      const dDetails = getOrderDeliveryDetails(id);
-      if (dDetails) setOrderDelivery(dDetails);
-    });
-    return () => {
-      active = false;
-    };
-  }, [id]);
-
-  // Load and poll order data
+  // Load and poll order data via server API
   useEffect(() => {
     let active = true;
 
     async function load() {
-      const { data } = await supabase
-        .from("escrow_orders")
-        .select("*")
-        .eq("id", id)
-        .maybeSingle();
-      if (!active) return;
-      if (!data) {
-        setNotFound(true);
-      } else {
-        setOrder(data);
-      }
-      setLoading(false);
+      await fetchSellerOrder();
+      if (active) setLoading(false);
     }
 
     void load();
@@ -153,42 +125,17 @@ export default function SellerPage({
       if (pollInFlight) return;
       pollInFlight = true;
       try {
-        const { data } = await supabase
-          .from("escrow_orders")
-          .select("*")
-          .eq("id", id)
-          .maybeSingle();
-        if (!active || !data) return;
-        setOrder(data);
-      } catch (error) {
-        console.error("Failed to refresh seller dashboard status:", error);
+        if (active) await fetchSellerOrder();
       } finally {
         pollInFlight = false;
       }
     }, 3000);
 
-    const channel = supabase
-      .channel(`seller_escrow_orders:${id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "escrow_orders",
-          filter: `id=eq.${id}`,
-        },
-        (payload) => {
-          if (active) setOrder(payload.new as EscrowOrder);
-        }
-      )
-      .subscribe();
-
     return () => {
       active = false;
       clearInterval(poll);
-      void supabase.removeChannel(channel);
     };
-  }, [id]);
+  }, [fetchSellerOrder]);
 
   async function handleDispatchSubmit() {
     if (!order) return;
