@@ -23,11 +23,13 @@ import { getOrderPayoutInfo, saveOrderPayoutInfo } from "@/lib/storage";
 
 interface SellerSettlementCardProps {
   order: EscrowOrder;
+  sellerKey?: string;
   onSettled?: (updatedOrder: EscrowOrder) => void;
 }
 
 export function SellerSettlementCard({
   order,
+  sellerKey,
   onSettled,
 }: SellerSettlementCardProps) {
   const initialMeta = parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
@@ -63,22 +65,26 @@ export function SellerSettlementCard({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/orders/${order.id}/release`, {
+      const headers: HeadersInit = {
+        "Content-Type": "application/json",
+        ...(sellerKey ? { "x-seller-key": sellerKey } : {}),
+      };
+      const res = await fetch(`/api/orders/${order.id}/retry-payout`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({}),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) {
-        setError(json.error || "Retry failed.");
-        return;
-      }
       if (json.payout) {
         setPayout(json.payout);
         saveOrderPayoutInfo(order.id, json.payout);
       }
       if (onSettled && json.order) {
         onSettled(json.order);
+      }
+      if (!res.ok || !json.success) {
+        setError(json.error || "Retry failed.");
+        return;
       }
     } catch {
       setError("Network error retrying payout.");

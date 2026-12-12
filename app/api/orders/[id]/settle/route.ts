@@ -1,13 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import type { PayoutMetadata, EscrowOrder } from "@/lib/supabase";
+import { safeEqual } from "@/lib/crypto";
+import type { PayoutMetadata } from "@/lib/supabase";
 
 export const runtime = "nodejs";
+
+function extractAdminSecret(request: NextRequest): string {
+  const headerSecret = request.headers.get("x-admin-secret")?.trim();
+  if (headerSecret) return headerSecret;
+  const authHeader = request.headers.get("authorization")?.trim() || "";
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    return authHeader.slice(7).trim();
+  }
+  return "";
+}
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const configuredSecret = process.env.ADMIN_SECRET?.trim() || "";
+  const presentedSecret = extractAdminSecret(request);
+
+  if (
+    !configuredSecret ||
+    !presentedSecret ||
+    !safeEqual(presentedSecret, configuredSecret)
+  ) {
+    return NextResponse.json(
+      { success: false, error: "Admin authorization required." },
+      { status: 403 }
+    );
+  }
+
   const { id } = await params;
 
   let body: { manual?: boolean; bankSessionRef?: string } = {};
@@ -27,14 +52,18 @@ export async function POST(
       .maybeSingle();
 
     if (fetchError || !order) {
-      return NextResponse.json({ success: false, error: "Order not found." }, { status: 404 });
+      return NextResponse.json(
+        { success: false, error: "Order not found." },
+        { status: 404 }
+      );
     }
 
     if (order.status !== "FUNDS_RELEASED") {
       return NextResponse.json(
         {
           success: false,
-          error: "Escrow funds must be released by the buyer before bank settlement can be confirmed.",
+          error:
+            "Escrow funds must be released by the buyer before bank settlement can be confirmed.",
         },
         { status: 409 }
       );
@@ -57,7 +86,9 @@ export async function POST(
     const updatedPayout: PayoutMetadata = {
       ...existingMeta,
       payout_status: "SETTLED",
-      transfer_code: existingMeta.transfer_code || `TRF_${order.id.slice(0, 8).toUpperCase()}`,
+      transfer_code:
+        existingMeta.transfer_code ||
+        `TRF_${order.id.slice(0, 8).toUpperCase()}`,
       transfer_reference:
         body.bankSessionRef ||
         existingMeta.transfer_reference ||
@@ -78,7 +109,10 @@ export async function POST(
       .maybeSingle();
 
     if (updateError || !updated) {
-      console.error("[settle] failed to update order settlement:", updateError?.message);
+      console.error(
+        "[settle] failed to update order settlement:",
+        updateError?.message
+      );
       return NextResponse.json(
         { success: false, error: "Failed to record bank settlement." },
         { status: 500 }
@@ -93,7 +127,10 @@ export async function POST(
   } catch (error) {
     console.error("[settle] server error:", error);
     return NextResponse.json(
-      { success: false, error: "An unexpected error occurred while settling payout." },
+      {
+        success: false,
+        error: "An unexpected error occurred while settling payout.",
+      },
       { status: 500 }
     );
   }

@@ -344,6 +344,7 @@ export default function SellerPage({
               <div className="space-y-5">
                 <SellerSettlementCard
                   order={order}
+                  sellerKey={sellerKeyParam ?? undefined}
                   onSettled={(updatedOrder) => setOrder(updatedOrder)}
                 />
                 <CompletedReceipt
