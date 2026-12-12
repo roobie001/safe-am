@@ -127,6 +127,8 @@ export default function DashboardPage() {
   const [resolvedAccountName, setResolvedAccountName] = useState<string | null>(
     null
   );
+  const [accountVerified, setAccountVerified] = useState(false);
+  const [accountIsTestFallback, setAccountIsTestFallback] = useState(false);
   const [resolveError, setResolveError] = useState<string | null>(null);
 
   // Order creation & workspace state
@@ -184,6 +186,8 @@ export default function DashboardPage() {
         setSellerBankCode(profile.bankCode || "");
         setSellerAccountNumber(profile.accountNumber || "");
         setResolvedAccountName(profile.accountName || null);
+        setAccountVerified(Boolean(profile.accountVerified));
+        setAccountIsTestFallback(Boolean(profile.accountIsTestFallback));
         setIsEditingProfile(false);
       } else {
         setIsEditingProfile(true);
@@ -229,11 +233,21 @@ export default function DashboardPage() {
         if (!active) return;
         if (json.success) {
           setResolvedAccountName(json.account_name);
+          setAccountVerified(Boolean(json.verified) && !json.isTestMode);
+          setAccountIsTestFallback(Boolean(json.isTestMode));
         } else {
+          setResolvedAccountName(null);
+          setAccountVerified(false);
+          setAccountIsTestFallback(false);
           setResolveError(json.error ?? "Could not verify this account.");
         }
       } catch {
-        if (active) setResolveError("Could not verify this account.");
+        if (active) {
+          setResolvedAccountName(null);
+          setAccountVerified(false);
+          setAccountIsTestFallback(false);
+          setResolveError("Could not verify this account.");
+        }
       } finally {
         if (active) setResolving(false);
       }
@@ -278,6 +292,9 @@ export default function DashboardPage() {
 
     const bankName =
       NIGERIAN_BANKS.find((b) => b.code === activeBankCode)?.name || "Bank";
+    const accountMatchesSaved =
+      savedProfile?.bankCode === activeBankCode &&
+      savedProfile?.accountNumber === activeAccountNum;
     const newProfile: SellerProfile = {
       businessName: activeSellerName,
       socialHandle: socialHandle.trim(),
@@ -285,7 +302,19 @@ export default function DashboardPage() {
       bankCode: activeBankCode,
       bankName,
       accountNumber: activeAccountNum,
-      accountName: resolvedAccountName || savedProfile?.accountName,
+      accountName:
+        resolvedAccountName ||
+        (accountMatchesSaved ? savedProfile?.accountName : undefined),
+      accountVerified: resolvedAccountName
+        ? accountVerified
+        : accountMatchesSaved
+        ? Boolean(savedProfile?.accountVerified)
+        : false,
+      accountIsTestFallback: resolvedAccountName
+        ? accountIsTestFallback
+        : accountMatchesSaved
+        ? Boolean(savedProfile?.accountIsTestFallback)
+        : false,
     };
 
     saveSellerProfile(newProfile);
@@ -337,6 +366,9 @@ export default function DashboardPage() {
       const bankName =
         NIGERIAN_BANKS.find((b) => b.code === activeBankCode)?.name || "Bank";
 
+      const accountMatchesSaved =
+        savedProfile?.bankCode === activeBankCode &&
+        savedProfile?.accountNumber === activeAccountNum;
       const newProfile: SellerProfile = {
         businessName: activeSellerName,
         socialHandle: socialHandle.trim(),
@@ -344,7 +376,19 @@ export default function DashboardPage() {
         bankCode: activeBankCode,
         bankName,
         accountNumber: activeAccountNum,
-        accountName: resolvedAccountName || savedProfile?.accountName,
+        accountName:
+          resolvedAccountName ||
+          (accountMatchesSaved ? savedProfile?.accountName : undefined),
+        accountVerified: resolvedAccountName
+          ? accountVerified
+          : accountMatchesSaved
+          ? Boolean(savedProfile?.accountVerified)
+          : false,
+        accountIsTestFallback: resolvedAccountName
+          ? accountIsTestFallback
+          : accountMatchesSaved
+          ? Boolean(savedProfile?.accountIsTestFallback)
+          : false,
       };
       saveSellerProfile(newProfile);
       setSavedProfile(newProfile);
@@ -640,10 +684,22 @@ export default function DashboardPage() {
             </div>
 
             {hasCompletedProfile ? (
-              <div className="inline-flex items-center gap-2 self-start rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                <span>Verified Payout Account</span>
-              </div>
+              savedProfile?.accountVerified ? (
+                <div className="inline-flex items-center gap-2 self-start rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  <span>Verified Payout Account</span>
+                </div>
+              ) : savedProfile?.accountIsTestFallback ? (
+                <div className="inline-flex items-center gap-2 self-start rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-xs font-bold text-amber-800">
+                  <TriangleAlert className="h-4 w-4 text-amber-600" />
+                  <span>Test account (not verified)</span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-2 self-start rounded-full border border-zinc-200 bg-zinc-100 px-3.5 py-1.5 text-xs font-bold text-zinc-700">
+                  <Landmark className="h-4 w-4 text-zinc-600" />
+                  <span>Payout details saved</span>
+                </div>
+              )
             ) : (
               <button
                 type="button"
@@ -1088,9 +1144,21 @@ export default function DashboardPage() {
                     {savedProfile.accountName && (
                       <div className="border-t border-zinc-200/70 pt-2 flex items-center justify-between">
                         <span className="text-[11px] text-zinc-500 font-medium">
-                          Account Name
+                          {savedProfile.accountVerified
+                            ? "Verified Account"
+                            : savedProfile.accountIsTestFallback
+                            ? "Test account (not verified)"
+                            : "Payout details saved"}
                         </span>
-                        <span className="text-[11px] font-bold text-emerald-700 truncate max-w-[200px]">
+                        <span
+                          className={`text-[11px] font-bold truncate max-w-[200px] ${
+                            savedProfile.accountVerified
+                              ? "text-emerald-700"
+                              : savedProfile.accountIsTestFallback
+                              ? "text-amber-700"
+                              : "text-zinc-700"
+                          }`}
+                        >
                           {savedProfile.accountName}
                         </span>
                       </div>
@@ -1154,7 +1222,13 @@ export default function DashboardPage() {
                       </label>
                       <select
                         value={sellerBankCode}
-                        onChange={(e) => setSellerBankCode(e.target.value)}
+                        onChange={(e) => {
+                          setSellerBankCode(e.target.value);
+                          setResolvedAccountName(null);
+                          setAccountVerified(false);
+                          setAccountIsTestFallback(false);
+                          setResolveError(null);
+                        }}
                         className="h-10 w-full rounded-xl border border-zinc-200 bg-white px-2.5 text-xs sm:text-sm text-zinc-950 outline-none focus:border-zinc-950 focus:ring-2 focus:ring-zinc-950/10"
                       >
                         <option value="" disabled>
@@ -1177,11 +1251,15 @@ export default function DashboardPage() {
                         inputMode="numeric"
                         maxLength={10}
                         value={sellerAccountNumber}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setSellerAccountNumber(
                             e.target.value.replace(/\D/g, "")
-                          )
-                        }
+                          );
+                          setResolvedAccountName(null);
+                          setAccountVerified(false);
+                          setAccountIsTestFallback(false);
+                          setResolveError(null);
+                        }}
                         placeholder="10-digit NUBAN"
                         className="h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-xs sm:text-sm font-mono tabular-nums text-zinc-950 placeholder:text-zinc-400 outline-none focus:border-zinc-950 focus:ring-2 focus:ring-zinc-950/10"
                       />
@@ -1197,12 +1275,28 @@ export default function DashboardPage() {
                         </div>
                       )}
                       {!resolving && resolvedAccountName && (
-                        <div className="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 p-2 text-xs font-bold text-emerald-700">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 stroke-[3]" />
-                          <span className="truncate">
-                            VERIFIED: {resolvedAccountName}
-                          </span>
-                        </div>
+                        accountVerified ? (
+                          <div className="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 p-2 text-xs font-bold text-emerald-700">
+                            <Check className="h-3.5 w-3.5 text-emerald-600 stroke-[3]" />
+                            <span className="truncate">
+                              VERIFIED: {resolvedAccountName}
+                            </span>
+                          </div>
+                        ) : accountIsTestFallback ? (
+                          <div className="flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs font-bold text-amber-800">
+                            <TriangleAlert className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                            <span className="truncate">
+                              Test account (not verified)
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2 rounded-lg bg-zinc-50 border border-zinc-200 p-2 text-xs font-bold text-zinc-700">
+                            <Check className="h-3.5 w-3.5 text-zinc-600 stroke-[3]" />
+                            <span className="truncate">
+                              Payout details saved
+                            </span>
+                          </div>
+                        )
                       )}
                       {!resolving && resolveError && (
                         <div className="flex items-center gap-2 rounded-lg bg-rose-50 border border-rose-200 p-2 text-xs text-rose-700">

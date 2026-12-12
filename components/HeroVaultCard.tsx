@@ -133,27 +133,6 @@ export function HeroVaultCard({
           )}
         </div>
       </div>
-
-      {/* 24h Auto-Release Protection Window Pill */}
-      {status !== "FUNDS_RELEASED" && !isDisputed && (
-        <div className="flex items-start gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-600">
-          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-          <p className="leading-snug">
-            {isSeller ? (
-              <>
-                <strong className="font-bold text-zinc-950">24h Seller Guarantee:</strong> Funds
-                auto-disburse to your bank 24 hours after dispatch if the buyer is unresponsive.
-              </>
-            ) : (
-              <>
-                <strong className="font-bold text-zinc-950">24h Auto-Release Window:</strong>{" "}
-                Inspect your package upon arrival. Funds release to the merchant 24 hours post-dispatch
-                unless you raise a dispute.
-              </>
-            )}
-          </p>
-        </div>
-      )}
     </div>
   );
 }

@@ -8,6 +8,8 @@ export interface SellerProfile {
   socialHandle: string;
   whatsappNumber: string;
   accountName?: string;
+  accountVerified?: boolean;
+  accountIsTestFallback?: boolean;
 }
 
 export interface BuyerProfile {

@@ -20,7 +20,7 @@ import {
   User,
 } from "lucide-react";
 import type { EscrowOrder } from "@/lib/supabase";
-import { formatNaira, getDeliveryHandoverPin } from "@/lib/format";
+import { formatNaira } from "@/lib/format";
 import { BRAND_NAME } from "@/lib/constants";
 import {
   type BuyerProfile,
@@ -795,22 +795,6 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
                       confirm delivery or raise a dispute. Save or bookmark it—it
                       is never sent to the seller.
                     </p>
-                  </div>
-                )}
-
-                {order.status === "DISPATCHED" && (
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-center justify-between shadow-xs">
-                    <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
-                        Delivery Handover PIN
-                      </span>
-                      <span className="text-xs text-emerald-700">
-                        Share only after inspecting your item.
-                      </span>
-                    </div>
-                    <span className="font-mono text-2xl font-extrabold tracking-widest text-emerald-800">
-                      {getDeliveryHandoverPin(order.id)}
-                    </span>
                   </div>
                 )}
 

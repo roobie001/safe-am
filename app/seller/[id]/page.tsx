@@ -4,7 +4,6 @@ import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  ShieldCheck,
   Truck,
   Loader2,
   PackageSearch,
@@ -537,20 +536,6 @@ export default function SellerPage({
                     </a>
                   </div>
                 )}
-
-                <div className="flex items-start gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 leading-relaxed">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold text-zinc-950">
-                      4-Digit Delivery Handover PIN Active
-                    </p>
-                    <p className="text-[11px] text-emerald-800 mt-0.5">
-                      The buyer has a unique 4-digit PIN to share upon parcel
-                      handover, after which they confirm delivery to release
-                      your payout.
-                    </p>
-                  </div>
-                </div>
               </div>
             )}
 
@@ -563,8 +548,8 @@ export default function SellerPage({
                     Payout Destination Bank
                   </h2>
                 </div>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                  Verified
+                <span className="text-[10px] font-bold text-zinc-700 bg-zinc-100 border border-zinc-200 px-2 py-0.5 rounded-full">
+                  Payout details saved
                 </span>
               </div>
 
@@ -573,17 +558,18 @@ export default function SellerPage({
                   Destination Account
                 </span>
                 <span className="font-mono font-bold text-zinc-950 tabular-nums">
-                  {order.seller_bank && order.seller_account_number
+                  {order.seller_bank && order.seller_account_masked
+                    ? `${order.seller_bank} ${order.seller_account_masked}`
+                    : order.seller_bank && order.seller_account_number
                     ? `${order.seller_bank} ${maskAccountNumber(order.seller_account_number)}`
-                    : "Verified"}
+                    : "Saved"}
                 </span>
               </div>
 
               {order.status !== "FUNDS_RELEASED" && (
                 <p className="mt-2.5 text-[11px] text-zinc-500 leading-relaxed">
-                  Funds disburse automatically to this verified account once the
-                  buyer confirms delivery or the 24h auto-release window
-                  completes.
+                  Funds disburse automatically to this payout account once the
+                  buyer confirms delivery.
                 </p>
               )}
             </div>
