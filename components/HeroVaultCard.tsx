@@ -13,6 +13,7 @@ interface HeroVaultCardProps {
   isSeller?: boolean;
   netPayout?: number;
   isDisputed?: boolean;
+  hasRider?: boolean;
 }
 
 export function HeroVaultCard({
@@ -23,6 +24,7 @@ export function HeroVaultCard({
   isSeller = false,
   netPayout,
   isDisputed = false,
+  hasRider = true,
 }: HeroVaultCardProps) {
   const getBadgeConfig = () => {
     if (isDisputed || status === "DISPUTED") {
@@ -43,7 +45,9 @@ export function HeroVaultCard({
         };
       case "DISPATCHED":
         return {
-          label: "DISPATCHED / IN TRANSIT",
+          label: hasRider
+            ? "DISPATCHED / IN TRANSIT"
+            : "MARKED AS DELIVERED / SENT",
           classes: "bg-sky-50 text-sky-700 border-sky-200",
           dotClasses: "bg-sky-600",
           icon: Truck,

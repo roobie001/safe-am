@@ -36,19 +36,23 @@ export async function POST(
     );
   }
 
-  const riderPhone =
+  const rawRiderPhone =
     typeof body.riderPhone === "string" ? body.riderPhone.trim() : "";
+  if (
+    body.riderPhone !== undefined &&
+    body.riderPhone !== null &&
+    typeof body.riderPhone !== "string"
+  ) {
+    return NextResponse.json(
+      { success: false, error: "Invalid rider phone number." },
+      { status: 400 }
+    );
+  }
+  const riderPhone = rawRiderPhone.length > 0 ? rawRiderPhone : null;
   const trackingCode =
     typeof body.trackingCode === "string" && body.trackingCode.trim().length > 0
       ? body.trackingCode.trim()
       : null;
-
-  if (!riderPhone) {
-    return NextResponse.json(
-      { success: false, error: "Dispatch rider phone number is required." },
-      { status: 400 }
-    );
-  }
 
   try {
     const admin = getSupabaseAdmin();

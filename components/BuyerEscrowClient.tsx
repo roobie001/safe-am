@@ -531,13 +531,14 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
       ? "Courier delivery included. Funds remain locked in Paystack escrow until you confirm receipt."
       : "Funds remain locked in Paystack escrow until agreed delivery or service terms are fulfilled.");
 
-  const riderDetails = order.rider_phone
-    ? {
-        riderPhone: order.rider_phone,
-        trackingCode: order.tracking_code ?? undefined,
-        dispatchedAt: "",
-      }
-    : null;
+  const riderDetails =
+    order.rider_phone || order.tracking_code
+      ? {
+          riderPhone: order.rider_phone ?? "",
+          trackingCode: order.tracking_code ?? undefined,
+          dispatchedAt: "",
+        }
+      : null;
 
   const isDisputed = order.status === "DISPUTED";
   const isSettled = order.status === "FUNDS_RELEASED";
@@ -795,7 +796,9 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
                         {isDisputed
                           ? "Escrow Paused • Under Review"
                           : order.status === "DISPATCHED"
-                            ? "Dispatched / Out for Delivery"
+                            ? order.rider_phone
+                              ? "Dispatched / Out for Delivery"
+                              : "Marked as delivered / sent"
                             : "Funds Held Safely in Escrow"}
                       </span>
                     </div>

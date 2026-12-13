@@ -127,14 +127,11 @@ export default function SellerPage({
 
   async function handleDispatchSubmit() {
     if (!order) return;
-    if (!riderPhone.trim()) {
-      setActionError("Please provide the dispatch rider's phone number.");
-      return;
-    }
 
     setBusy(true);
     setActionError(null);
     try {
+      const cleanRiderPhone = riderPhone.trim();
       const res = await fetch(`/api/orders/${order.id}/dispatch`, {
         method: "POST",
         headers: {
@@ -143,8 +140,8 @@ export default function SellerPage({
         },
         body: JSON.stringify({
           sellerKey: sellerKeyParam,
-          riderPhone: riderPhone.trim(),
-          trackingCode: trackingCode.trim() || undefined,
+          riderPhone: cleanRiderPhone || null,
+          trackingCode: trackingCode.trim() || null,
         }),
       });
       const json = await res.json();
@@ -227,13 +224,14 @@ export default function SellerPage({
   );
   const isDisputed = order.status === "DISPUTED";
   const timestamps = getOrderTimestamps(order.id);
-  const riderDetails = order.rider_phone
-    ? {
-        riderPhone: order.rider_phone,
-        trackingCode: order.tracking_code ?? undefined,
-        dispatchedAt: "",
-      }
-    : null;
+  const riderDetails =
+    order.rider_phone || order.tracking_code
+      ? {
+          riderPhone: order.rider_phone ?? "",
+          trackingCode: order.tracking_code ?? undefined,
+          dispatchedAt: "",
+        }
+      : null;
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-zinc-950">
@@ -334,6 +332,7 @@ export default function SellerPage({
               isSeller={true}
               netPayout={netPayout}
               isDisputed={isDisputed}
+              hasRider={Boolean(order.rider_phone)}
             />
 
             {order.status === "FUNDS_RELEASED" ? (
@@ -373,7 +372,7 @@ export default function SellerPage({
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white font-bold text-sm shadow-xs transition active:scale-[0.99] disabled:opacity-60"
               >
                 <Truck className="h-4 w-4 text-emerald-400" />
-                <span>Mark as Dispatched (Enter Rider Details)</span>
+                <span>Mark as Delivered / Dispatched</span>
               </button>
             )}
 
@@ -384,7 +383,7 @@ export default function SellerPage({
                   <span>Awaiting buyer delivery confirmation</span>
                 </span>
                 <span className="rounded-full bg-white border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                  Dispatched
+                  {order.rider_phone ? "Dispatched" : "Marked as delivered / sent"}
                 </span>
               </div>
             )}
@@ -506,15 +505,17 @@ export default function SellerPage({
                   <div className="flex items-center gap-2">
                     <Truck className="h-4 w-4 text-emerald-600" />
                     <h3 className="text-xs font-extrabold uppercase tracking-wider text-zinc-950">
-                      Courier Handover &amp; Transit
+                      {order.rider_phone
+                        ? "Courier Handover & Transit"
+                        : "Delivery & Fulfillment Status"}
                     </h3>
                   </div>
                   <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full">
-                    In Transit
+                    {order.rider_phone ? "In Transit" : "Marked as delivered / sent"}
                   </span>
                 </div>
 
-                {order.rider_phone && (
+                {order.rider_phone ? (
                   <div className="flex items-center justify-between rounded-xl bg-zinc-50 border border-zinc-200/80 p-3 text-xs">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block">
@@ -536,6 +537,20 @@ export default function SellerPage({
                       <PhoneCall className="h-3 w-3" />
                       <span>Call Rider</span>
                     </a>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-zinc-50 border border-zinc-200/80 p-3 text-xs text-zinc-700 space-y-1">
+                    <p className="font-semibold text-zinc-950">
+                      Marked as delivered / sent
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      No rider assigned. Waiting for buyer to confirm receipt.
+                    </p>
+                    {order.tracking_code && (
+                      <span className="text-[11px] text-zinc-600 block font-mono pt-1">
+                        Reference / Link: {order.tracking_code}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -600,13 +615,13 @@ export default function SellerPage({
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-zinc-700">
-                  Dispatch Rider Phone Number *
+                  Rider phone (optional)
                 </label>
                 <input
                   type="tel"
                   value={riderPhone}
                   onChange={(e) => setRiderPhone(e.target.value)}
-                  placeholder="e.g. 08099887766"
+                  placeholder="e.g. 08099887766 (leave empty for digital services)"
                   className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-xs font-mono tabular-nums text-zinc-950 placeholder:text-zinc-400 outline-none focus:border-zinc-950"
                 />
               </div>

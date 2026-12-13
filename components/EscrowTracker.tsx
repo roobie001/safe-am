@@ -72,6 +72,8 @@ export function EscrowTracker({
   const { stageIndex, isDisputed, isSettled } = normalizeEscrowStage(status);
   const formattedAmount = formatNaira(amount);
   const sellerLabel = storeName.trim() || "the seller";
+  const hasRider = Boolean(riderDetails?.riderPhone?.trim());
+  const isFulfilledWithoutRider = stageIndex >= 2 && !hasRider;
 
   const stages = [
     {
@@ -85,15 +87,21 @@ export function EscrowTracker({
       num: 2,
       title: "Funds Held Safely in Escrow",
       sellerSubtext:
-        "Payment verified in escrow vault. Safe to dispatch order",
-      buyerSubtext: `Your ${formattedAmount} deposit is locked safely. Waiting for seller to dispatch`,
+        "Payment verified in escrow vault. Safe to deliver or dispatch",
+      buyerSubtext: `Your ${formattedAmount} deposit is locked safely. Waiting for seller to deliver or dispatch`,
       icon: ShieldCheck,
     },
     {
       num: 3,
-      title: "Dispatched / Out for Delivery",
-      sellerSubtext: "Order handed over to dispatch courier",
-      buyerSubtext: `Order is on the way from ${sellerLabel}. Inspect upon arrival`,
+      title: isFulfilledWithoutRider
+        ? "Marked as delivered / sent"
+        : "Dispatched / Out for Delivery",
+      sellerSubtext: isFulfilledWithoutRider
+        ? "Marked as delivered / sent — awaiting buyer confirmation"
+        : "Order handed over to dispatch courier",
+      buyerSubtext: isFulfilledWithoutRider
+        ? `${sellerLabel} marked this order as delivered / sent. Inspect and confirm below`
+        : `Order is on the way from ${sellerLabel}. Inspect upon arrival`,
       icon: Truck,
     },
     {
@@ -193,7 +201,7 @@ export function EscrowTracker({
                   {role === "seller" ? stage.sellerSubtext : stage.buyerSubtext}
                 </p>
 
-                {stage.num === 3 && stageIndex >= 2 && riderDetails?.riderPhone && (
+                {stage.num === 3 && stageIndex >= 2 && hasRider && riderDetails && (
                   <div className="mt-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block">
@@ -218,6 +226,20 @@ export function EscrowTracker({
                     </a>
                   </div>
                 )}
+
+                {stage.num === 3 &&
+                  stageIndex >= 2 &&
+                  !hasRider &&
+                  riderDetails?.trackingCode && (
+                    <div className="mt-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block">
+                        Delivery Reference / Link
+                      </span>
+                      <span className="font-mono font-semibold text-zinc-950">
+                        {riderDetails.trackingCode}
+                      </span>
+                    </div>
+                  )}
               </div>
             </li>
           );

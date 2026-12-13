@@ -20,6 +20,7 @@ const jiti = createJiti(import.meta.url, {
 const mockDb = await jiti.import("./helpers/mock-supabase.ts");
 const mockPaystack = await jiti.import("./helpers/mock-paystack.ts");
 const feesHelper = await jiti.import("../lib/fees.ts");
+const dispatchRoute = await jiti.import("../app/api/orders/[id]/dispatch/route.ts");
 const releaseRoute = await jiti.import("../app/api/orders/[id]/release/route.ts");
 const retryPayoutRoute = await jiti.import("../app/api/orders/[id]/retry-payout/route.ts");
 const verifyPaymentRoute = await jiti.import("../app/api/verify-payment/route.ts");
@@ -1035,5 +1036,89 @@ describe("SafeAm escrow security & integrity guarantees", () => {
       JSON.parse(String(mockDb.getMockOrder(ORDER_ID_2)?.product_name)).amount,
       985.99
     );
+  });
+
+  it("12. Dispatch works with or without a rider phone while enforcing seller auth and HELD_IN_ESCROW status", async () => {
+    // Unauthorized dispatch (missing key or buyer key) returns 403
+    mockDb.seedMockOrder(
+      makeBaseOrder({ status: "HELD_IN_ESCROW", rider_phone: null, tracking_code: null }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+
+    const noKeyDispatch = await dispatchRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/dispatch`, {
+        body: { riderPhone: null },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(noKeyDispatch.status, 403);
+
+    const buyerKeyDispatch = await dispatchRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/dispatch`, {
+        headers: { "x-seller-key": BUYER_KEY },
+        body: { riderPhone: "08099887766" },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(buyerKeyDispatch.status, 403);
+
+    // Non-HELD_IN_ESCROW status cannot be dispatched (409)
+    mockDb.seedMockOrder(
+      makeBaseOrder({ id: ORDER_ID_2, status: "PENDING_PAYMENT", rider_phone: null }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+    const pendingDispatch = await dispatchRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID_2}/dispatch`, {
+        headers: { "x-seller-key": SELLER_KEY },
+        body: { riderPhone: null },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID_2 }) }
+    );
+    assert.equal(pendingDispatch.status, 409);
+
+    // A) Dispatch WITHOUT rider phone (digital/service order) saves rider_phone: null
+    const serviceDispatch = await dispatchRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/dispatch`, {
+        headers: { "x-seller-key": SELLER_KEY },
+        body: { riderPhone: "   ", trackingCode: "" },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(serviceDispatch.status, 200);
+    const serviceJson = await serviceDispatch.json();
+    assert.equal(serviceJson.success, true);
+    assert.equal(serviceJson.order.status, "DISPATCHED");
+    assert.equal(serviceJson.order.rider_phone, null);
+    assert.equal(serviceJson.order.tracking_code, null);
+    assert.equal(mockDb.getMockOrder(ORDER_ID)?.rider_phone, null);
+
+    // Buyer can confirm delivery and release funds after no-rider dispatch
+    const releaseAfterService = await releaseRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/release`, {
+        headers: { "x-buyer-key": BUYER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(releaseAfterService.status, 200);
+
+    // B) Dispatch WITH rider phone saves trimmed rider_phone and tracking_code
+    mockDb.seedMockOrder(
+      makeBaseOrder({ id: ORDER_ID_2, status: "HELD_IN_ESCROW", rider_phone: null, tracking_code: null }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+    const riderDispatch = await dispatchRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID_2}/dispatch`, {
+        headers: { "x-seller-key": SELLER_KEY },
+        body: { riderPhone: " 08099887766 ", trackingCode: " GIG-78291 " },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID_2 }) }
+    );
+    assert.equal(riderDispatch.status, 200);
+    const riderJson = await riderDispatch.json();
+    assert.equal(riderJson.success, true);
+    assert.equal(riderJson.order.status, "DISPATCHED");
+    assert.equal(riderJson.order.rider_phone, "08099887766");
+    assert.equal(riderJson.order.tracking_code, "GIG-78291");
+    assert.equal(mockDb.getMockOrder(ORDER_ID_2)?.rider_phone, "08099887766");
   });
 });
