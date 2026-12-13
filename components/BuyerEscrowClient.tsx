@@ -23,6 +23,7 @@ import type { EscrowOrder } from "@/lib/supabase";
 import { formatNaira } from "@/lib/format";
 import { calculatePayoutAmounts } from "@/lib/fees";
 import { BRAND_NAME } from "@/lib/constants";
+import { buildAppUrl } from "@/lib/app-url";
 import {
   type BuyerProfile,
   getBuyerOrderSecret,
@@ -120,7 +121,7 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
       }
 
       try {
-        const trackingUrl = `${window.location.origin}/pay/${orderId}`;
+        const trackingUrl = buildAppUrl(`/pay/${orderId}`);
         const storageKey = "safeam_buyer_tracking_links";
         const legacyKey = "mediopoint_buyer_tracking_links";
         const saved = JSON.parse(
@@ -565,7 +566,7 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
 
   const privateTrackingLink =
     buyerKey && typeof window !== "undefined"
-      ? `${window.location.origin}/pay/${order.id}#key=${buyerKey}`
+      ? buildAppUrl(`/pay/${order.id}#key=${buyerKey}`)
       : null;
 
   async function handleCopyPrivateLink() {

@@ -1,36 +1,30 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Safeam AI
 
-## Getting Started
+AI-powered Paystack escrow for peer-to-peer and social commerce.
 
-First, run the development server:
+## Setup
+
+1. Copy `.env.example` to `.env.local` and fill in your Supabase, Paystack, Groq, and `NEXT_PUBLIC_APP_URL` values.
+2. Run [supabase/migrations/01_add_columns.sql](supabase/migrations/01_add_columns.sql) in the Supabase SQL Editor (or [supabase/schema.sql](supabase/schema.sql) for a fresh project).
+3. Start local development:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## URLs & Webhooks
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Canonical base URL: set `NEXT_PUBLIC_APP_URL` (used for `/pay/[id]` buyer links, `/pay/[id]#key=...` private tracking links, `/seller/[id]?key=...` seller console links, and OpenGraph metadata).
+- Paystack webhook endpoint: `/api/webhooks/paystack` (configure `https://<your-domain>/api/webhooks/paystack` in your Paystack Dashboard).
+- Buyer payment verification endpoint: `/api/verify-payment`.
 
-## Learn More
+## Verification
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm test
+npm run lint
+npm run build
+```

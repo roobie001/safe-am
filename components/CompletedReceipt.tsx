@@ -13,6 +13,7 @@ import { formatNaira } from "@/lib/format";
 import { maskAccountNumber } from "@/lib/banks";
 import { calculatePayoutAmounts } from "@/lib/fees";
 import { BRAND_NAME, VAULT_NAME } from "@/lib/constants";
+import { buildAppUrl } from "@/lib/app-url";
 import { parsePayoutMetadata, type EscrowOrder } from "@/lib/supabase";
 import type { BuyerProfile, OrderTimestamps } from "@/lib/storage";
 
@@ -93,7 +94,10 @@ Protected by ${VAULT_NAME}
         await navigator.share({
           title: `${BRAND_NAME} Escrow Receipt - ${order.item_title}`,
           text: receiptSummaryText,
-          url: typeof window !== "undefined" ? window.location.href : undefined,
+          url:
+            typeof window !== "undefined"
+              ? buildAppUrl(`${window.location.pathname}${window.location.search}`)
+              : undefined,
         });
         return;
       } catch {

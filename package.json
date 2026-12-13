@@ -1,5 +1,5 @@
 {
-  "name": "trustpay",
+  "name": "safeam",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/security.test.mjs tests/order-assistant.test.mjs"
+    "test": "node --test tests/security.test.mjs tests/order-assistant.test.mjs tests/app-url.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",

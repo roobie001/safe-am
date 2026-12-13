@@ -25,6 +25,7 @@ import { formatNaira } from "@/lib/format";
 import { NIGERIAN_BANKS, maskAccountNumber } from "@/lib/banks";
 import { calculatePayoutAmounts } from "@/lib/fees";
 import { BRAND_NAME, VAULT_NAME } from "@/lib/constants";
+import { buildAppUrl } from "@/lib/app-url";
 import {
   type EscrowOrder,
   type EscrowStatus,
@@ -426,8 +427,8 @@ export default function DashboardPage() {
         orderId: json.id,
         sellerKey: json.sellerKey,
         itemTitle: input.itemTitle.trim(),
-        buyerUrl: `${window.location.origin}/pay/${json.id}`,
-        sellerUrl: `${window.location.origin}/seller/${json.id}?key=${json.sellerKey}`,
+        buyerUrl: buildAppUrl(`/pay/${json.id}`),
+        sellerUrl: buildAppUrl(`/seller/${json.id}?key=${json.sellerKey}`),
         totalAmount: json.total_amount,
         sellerPhone: activeSellerPhone,
         sellerName: activeSellerName,
@@ -579,8 +580,6 @@ export default function DashboardPage() {
 
   // Combined recent orders list (Supabase live rows + local created orders fallback)
   const combinedOrders: RecentOrderRow[] = useMemo(() => {
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : "";
     const map = new Map<string, RecentOrderRow>();
 
     for (const order of ledgerOrders) {
@@ -589,7 +588,7 @@ export default function DashboardPage() {
         itemTitle: order.item_title,
         amount: Number(order.amount) + Number(order.delivery_fee || 0),
         status: order.status,
-        buyerUrl: origin ? `${origin}/pay/${order.id}` : `/pay/${order.id}`,
+        buyerUrl: buildAppUrl(`/pay/${order.id}`),
         buyerName: order.buyer_name,
         createdAt: order.created_at,
       });

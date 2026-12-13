@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { formatNaira } from "@/lib/format";
 import { calculatePayoutAmounts } from "@/lib/fees";
+import { buildAppUrl } from "@/lib/app-url";
 import {
   type EscrowOrder,
   parsePayoutMetadata,
@@ -96,7 +97,7 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
 
   async function handleCopyEscrowLink(orderId: string) {
     try {
-      const url = `${window.location.origin}/pay/${orderId}`;
+      const url = buildAppUrl(`/pay/${orderId}`);
       await navigator.clipboard.writeText(url);
       setCopiedId(orderId);
       setTimeout(() => setCopiedId(null), 2000);
