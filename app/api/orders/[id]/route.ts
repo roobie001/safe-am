@@ -51,25 +51,33 @@ export async function GET(
 
     let isSeller = false;
     let isBuyer = false;
+    let buyerKeySaved = false;
 
-    if (buyerKey || sellerKey) {
-      const { data: secrets } = await admin
-        .from("escrow_order_secrets")
-        .select("seller_secret_key, buyer_key_hash")
-        .eq("order_id", id)
-        .maybeSingle();
+    const { data: secrets, error: secretsError } = await admin
+      .from("escrow_order_secrets")
+      .select("seller_secret_key, buyer_key_hash")
+      .eq("order_id", id)
+      .maybeSingle();
 
-      if (secrets) {
-        if (sellerKey && secrets.seller_secret_key) {
-          isSeller = safeEqual(sellerKey, secrets.seller_secret_key);
-        }
-        if (buyerKey && secrets.buyer_key_hash) {
-          const presentedHash = sha256Hex(buyerKey);
-          isBuyer = safeEqual(
-            presentedHash,
-            secrets.buyer_key_hash.toLowerCase()
-          );
-        }
+    if (secretsError) {
+      console.error("[GET /api/orders/[id]] secrets error:", secretsError.message);
+      return NextResponse.json(
+        { success: false, error: "Unable to load order." },
+        { status: 500 }
+      );
+    }
+
+    if (secrets) {
+      buyerKeySaved = Boolean(secrets.buyer_key_hash);
+      if (sellerKey && secrets.seller_secret_key) {
+        isSeller = safeEqual(sellerKey, secrets.seller_secret_key);
+      }
+      if (buyerKey && secrets.buyer_key_hash) {
+        const presentedHash = sha256Hex(buyerKey);
+        isBuyer = safeEqual(
+          presentedHash,
+          secrets.buyer_key_hash.toLowerCase()
+        );
       }
     }
 
@@ -91,6 +99,7 @@ export async function GET(
         {
           success: true,
           role: "seller",
+          buyer_key_saved: buyerKeySaved,
           order: {
             ...baseOrder,
             seller_phone: order.seller_phone,
@@ -119,6 +128,7 @@ export async function GET(
         {
           success: true,
           role: "buyer",
+          buyer_key_saved: true,
           order: {
             ...baseOrder,
             buyer_name: order.buyer_name ?? null,
@@ -139,6 +149,7 @@ export async function GET(
       {
         success: true,
         role: "public",
+        buyer_key_saved: buyerKeySaved,
         order: baseOrder,
       },
       { headers: { "Cache-Control": "no-store" } }

@@ -472,10 +472,28 @@ describe("SafeAm escrow security & integrity guarantees", () => {
     assert.equal(publicGet.status, 200);
     const publicJson = await publicGet.json();
     assert.equal(publicJson.role, "public");
+    assert.equal(publicJson.buyer_key_saved, true);
     assert.equal(publicJson.order.seller_account_number, undefined);
     assert.equal(publicJson.order.buyer_phone, undefined);
     assert.equal(publicJson.order.delivery_address, undefined);
     assert.equal(publicJson.order.delivery_note, "Inspect before leaving");
+
+    // When buyer_key_hash is NOT saved on server (even if DISPATCHED), GET never authorizes as buyer
+    mockDb.seedMockOrder(makeBaseOrder({ id: ORDER_ID_2, status: "DISPATCHED" }), {
+      seller_secret_key: "other_seller_key",
+      buyer_key_hash: null,
+    });
+    const unkeyedGet = await orderGetRoute.GET(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID_2}`, {
+        method: "GET",
+        headers: { "x-buyer-key": BUYER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID_2 }) }
+    );
+    assert.equal(unkeyedGet.status, 200);
+    const unkeyedJson = await unkeyedGet.json();
+    assert.equal(unkeyedJson.role, "public");
+    assert.equal(unkeyedJson.buyer_key_saved, false);
 
     // Seller GET returns masked account only, never full seller_account_number
     const sellerGet = await orderGetRoute.GET(
