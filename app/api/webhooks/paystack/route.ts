@@ -2,6 +2,11 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { isSha256Hex } from "@/lib/crypto";
+import {
+  ensureHeldOrderBuyerKeyHash,
+  persistBuyerKeyHash,
+} from "@/lib/escrow-payment";
+import { calculatePayoutAmounts } from "@/lib/fees";
 import type { PayoutMetadata } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -72,11 +77,15 @@ export async function POST(request: NextRequest) {
     try {
       const { data: order, error: orderFetchError } = await admin
         .from("escrow_orders")
-        .select("id, amount, delivery_fee, status")
+        .select("id, amount, delivery_fee, status, paystack_reference")
         .eq("id", orderId)
         .maybeSingle();
 
-      if (orderFetchError || !order) {
+      if (orderFetchError) {
+        console.error(`[paystack webhook] charge.success load error (${orderId}):`, orderFetchError.message);
+        return NextResponse.json({ error: "Unable to load order" }, { status: 500 });
+      }
+      if (!order) {
         console.warn(`[paystack webhook] charge.success order not found (${orderId})`);
         return NextResponse.json({ received: true }, { status: 200 });
       }
@@ -91,6 +100,38 @@ export async function POST(request: NextRequest) {
         );
         return NextResponse.json({ received: true }, { status: 200 });
       }
+
+      if (order.status === "HELD_IN_ESCROW") {
+        const heldResult = await ensureHeldOrderBuyerKeyHash(
+          admin,
+          order,
+          reference,
+          metadata?.buyer_key_hash
+        );
+        if (!heldResult.ok) {
+          return NextResponse.json(
+            { error: heldResult.error },
+            { status: heldResult.status }
+          );
+        }
+        return NextResponse.json({ received: true }, { status: 200 });
+      }
+
+      if (order.status !== "PENDING_PAYMENT") {
+        return NextResponse.json({ received: true }, { status: 200 });
+      }
+
+      const buyerKeyHashRaw = metadata?.buyer_key_hash;
+      if (!isSha256Hex(buyerKeyHashRaw)) {
+        console.warn(
+          `[paystack webhook] charge.success missing valid buyer_key_hash for order ${orderId}`
+        );
+        return NextResponse.json(
+          { error: "Verified transaction is missing buyer authorization metadata" },
+          { status: 409 }
+        );
+      }
+      const buyerKeyHash = buyerKeyHashRaw.toLowerCase();
 
       const metaBuyerName =
         typeof metadata?.buyer_name === "string"
@@ -123,19 +164,46 @@ export async function POST(request: NextRequest) {
       if (error) {
         console.error(`[paystack webhook] failed to update order ${orderId}:`, error.message);
         return NextResponse.json({ error: "Unable to update order" }, { status: 500 });
-      } else if (data) {
-        const buyerKeyHashRaw = metadata?.buyer_key_hash;
-        if (isSha256Hex(buyerKeyHashRaw)) {
-          await admin
-            .from("escrow_order_secrets")
-            .update({ buyer_key_hash: buyerKeyHashRaw.toLowerCase() })
-            .eq("order_id", orderId)
-            .is("buyer_key_hash", null);
+      }
+      if (!data) {
+        const { data: latest } = await admin
+          .from("escrow_orders")
+          .select("id, status, paystack_reference")
+          .eq("id", orderId)
+          .maybeSingle();
+
+        if (latest?.status === "HELD_IN_ESCROW") {
+          const heldResult = await ensureHeldOrderBuyerKeyHash(
+            admin,
+            latest,
+            reference,
+            buyerKeyHash
+          );
+          if (!heldResult.ok) {
+            return NextResponse.json(
+              { error: heldResult.error },
+              { status: heldResult.status }
+            );
+          }
+          return NextResponse.json({ received: true }, { status: 200 });
         }
-        console.log(
-          `[paystack webhook] order ${orderId} funded. ref=${reference} paid_at=${paid_at ?? "unknown"}`
+        return NextResponse.json({ received: true }, { status: 200 });
+      }
+
+      const secretResult = await persistBuyerKeyHash(admin, orderId, buyerKeyHash);
+      if (!secretResult.ok) {
+        console.error(
+          `[paystack webhook] failed to store buyer_key_hash for ${orderId}: ${secretResult.error}`
+        );
+        return NextResponse.json(
+          { error: secretResult.error },
+          { status: secretResult.status }
         );
       }
+
+      console.log(
+        `[paystack webhook] order ${orderId} funded. ref=${reference} paid_at=${paid_at ?? "unknown"}`
+      );
     } catch (error) {
       console.error(`[paystack webhook] server error updating order ${orderId}:`, error);
       return NextResponse.json({ error: "Server error" }, { status: 500 });
@@ -174,12 +242,26 @@ export async function POST(request: NextRequest) {
         } catch {}
       }
 
+      const { netKobo, netNaira } = calculatePayoutAmounts(
+        order.amount,
+        order.delivery_fee
+      );
+      if (typeof amount === "number" && Number.isFinite(amount) && amount !== netKobo) {
+        console.warn(
+          `[paystack webhook] transfer.success amount mismatch for order ${order.id}: got=${amount} expected=${netKobo}`
+        );
+      }
+      const payoutAmountNaira =
+        typeof amount === "number" && Number.isFinite(amount)
+          ? Math.round(amount) / 100
+          : netNaira;
+
       const updatedPayout: PayoutMetadata = {
         ...existingMeta,
         payout_status: "SETTLED",
         transfer_code: transfer_code || existingMeta.transfer_code,
         transfer_reference: ref || existingMeta.transfer_reference,
-        amount: amount ? amount / 100 : existingMeta.amount,
+        amount: payoutAmountNaira,
         settled_at: transferred_at || new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -222,11 +304,17 @@ export async function POST(request: NextRequest) {
           } catch {}
         }
 
+        const { netNaira } = calculatePayoutAmounts(
+          order.amount,
+          order.delivery_fee
+        );
+
         const updatedPayout: PayoutMetadata = {
           ...existingMeta,
           payout_status: "FAILED",
           transfer_code: transfer_code || existingMeta.transfer_code,
           transfer_reference: ref || existingMeta.transfer_reference,
+          amount: existingMeta.amount ?? netNaira,
           failure_reason: reason || "Transfer failed or was reversed by bank.",
           updated_at: new Date().toISOString(),
         };

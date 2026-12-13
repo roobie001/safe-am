@@ -1,13 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import {
-  PaystackError,
-  createTransferRecipient,
-  initiateTransfer,
-  verifyTransfer,
-} from "@/lib/paystack";
 import { safeEqual } from "@/lib/crypto";
-import { BRAND_NAME } from "@/lib/constants";
+import { calculatePayoutAmounts } from "@/lib/fees";
+import { executeEscrowPayout, type PayoutOrderRecord } from "@/lib/escrow-payout";
 import { parsePayoutMetadata, type PayoutMetadata } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -37,18 +33,7 @@ export async function POST(
   }
 
   let admin: ReturnType<typeof getSupabaseAdmin>;
-  let order: {
-    id: string;
-    status: string;
-    item_title: string;
-    amount: number;
-    delivery_fee: number;
-    seller_bank_code: string | null;
-    seller_account_number: string | null;
-    seller_name: string | null;
-    product_name: string | null;
-    transfer_reference: string | null;
-  };
+  let order: Record<string, unknown> & PayoutOrderRecord;
 
   try {
     admin = getSupabaseAdmin();
@@ -102,11 +87,19 @@ export async function POST(
   }
 
   const currentPayout = parsePayoutMetadata(order);
-  if (!currentPayout || currentPayout.payout_status !== "FAILED") {
+  const hasTransferCode = Boolean(
+    currentPayout?.transfer_code?.trim() || order.transfer_code?.trim()
+  );
+  const isRecoverable =
+    currentPayout?.payout_status === "FAILED" ||
+    (currentPayout?.payout_status === "PROCESSING" && !hasTransferCode);
+
+  if (!isRecoverable) {
     return NextResponse.json(
       {
         success: false,
-        error: "Payout can only be retried when its status is FAILED.",
+        error:
+          "Payout can only be retried when FAILED or stuck PROCESSING without a transfer code.",
       },
       { status: 409 }
     );
@@ -123,20 +116,21 @@ export async function POST(
     );
   }
 
-  const grossAmount = Number(order.amount) + Number(order.delivery_fee || 0);
-  const amountKobo = Math.round(grossAmount * 100);
+  const { netNaira } = calculatePayoutAmounts(order.amount, order.delivery_fee);
   const transferReference =
-    currentPayout.transfer_reference ||
+    currentPayout?.transfer_reference ||
     order.transfer_reference ||
     `payout_${order.id}`;
 
-  // Atomic CAS claim on the exact FAILED product_name payload so concurrent
-  // retry calls cannot trigger duplicate transfers.
-  const processingMeta: PayoutMetadata = {
+  // Atomic CAS claim on exact pre-claim product_name so concurrent retry/recovery
+  // calls cannot trigger duplicate Paystack checks or transfers.
+  const claimNonce = randomBytes(6).toString("hex");
+  const processingMeta: PayoutMetadata & { claim_nonce: string } = {
     payout_status: "PROCESSING",
     transfer_reference: transferReference,
-    amount: grossAmount,
+    amount: netNaira,
     updated_at: new Date().toISOString(),
+    claim_nonce: claimNonce,
   };
 
   let claimQuery = admin
@@ -148,8 +142,10 @@ export async function POST(
     .eq("id", order.id)
     .eq("status", "FUNDS_RELEASED");
 
-  if (order.product_name !== null) {
+  if (order.product_name != null) {
     claimQuery = claimQuery.eq("product_name", order.product_name);
+  } else {
+    claimQuery = claimQuery.is("product_name", null);
   }
 
   const { data: claimedOrder, error: claimError } = await claimQuery
@@ -177,124 +173,13 @@ export async function POST(
     );
   }
 
-  // Check Paystack first in case an earlier timed-out request actually succeeded.
-  try {
-    const existing = await verifyTransfer(transferReference);
-    const existingStatus = existing.data.status?.toLowerCase();
-    if (existingStatus && existingStatus !== "failed" && existingStatus !== "reversed") {
-      const resolvedStatus: PayoutMetadata["payout_status"] =
-        existingStatus === "success" ? "SETTLED" : "PROCESSING";
-      const existingMeta: PayoutMetadata = {
-        payout_status: resolvedStatus,
-        transfer_code: existing.data.transfer_code,
-        transfer_reference: existing.data.reference ?? transferReference,
-        amount: grossAmount,
-        ...(resolvedStatus === "SETTLED"
-          ? {
-              settled_at:
-                existing.data.transferred_at || new Date().toISOString(),
-            }
-          : {}),
-        updated_at: new Date().toISOString(),
-      };
-
-      const { data: updated } = await admin
-        .from("escrow_orders")
-        .update({
-          transfer_code: existing.data.transfer_code,
-          transfer_reference: existingMeta.transfer_reference,
-          product_name: JSON.stringify(existingMeta),
-        })
-        .eq("id", order.id)
-        .select("*")
-        .maybeSingle();
-
-      return NextResponse.json({
-        success: true,
-        order: updated ?? claimedOrder,
-        payout: existingMeta,
-      });
-    }
-  } catch {
-    // No existing non-failed transfer on Paystack; proceed to initiate transfer.
-  }
-
-  try {
-    const recipient = await createTransferRecipient({
-      name: order.seller_name,
-      account_number: order.seller_account_number,
-      bank_code: order.seller_bank_code,
-    });
-
-    const transfer = await initiateTransfer({
-      amount: amountKobo,
-      recipient: recipient.data.recipient_code,
-      reference: transferReference,
-      reason: `${BRAND_NAME} Escrow Payout - ${String(order.item_title)}`,
-    });
-
-    const transferCode = transfer.data.transfer_code;
-    const finalTransferRef = transfer.data.reference ?? transferReference;
-
-    const payoutMeta: PayoutMetadata = {
-      payout_status: "PROCESSING",
-      transfer_code: transferCode,
-      transfer_reference: finalTransferRef,
-      amount: grossAmount,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data: updated } = await admin
-      .from("escrow_orders")
-      .update({
-        transfer_code: transferCode,
-        transfer_reference: finalTransferRef,
-        product_name: JSON.stringify(payoutMeta),
-      })
-      .eq("id", order.id)
-      .select("*")
-      .maybeSingle();
-
-    return NextResponse.json({
-      success: true,
-      order: updated ?? claimedOrder,
-      transfer_code: transferCode,
-      transfer_reference: finalTransferRef,
-      payout: payoutMeta,
-    });
-  } catch (error) {
-    const message =
-      error instanceof PaystackError
-        ? error.message
-        : error instanceof Error
-        ? error.message
-        : "Retry transfer failed.";
-
-    const failedMeta: PayoutMetadata = {
-      payout_status: "FAILED",
-      transfer_reference: transferReference,
-      amount: grossAmount,
-      failure_reason: message,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data: failedOrder } = await admin
-      .from("escrow_orders")
-      .update({
-        product_name: JSON.stringify(failedMeta),
-      })
-      .eq("id", order.id)
-      .select("*")
-      .maybeSingle();
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: message,
-        order: failedOrder ?? claimedOrder,
-        payout: failedMeta,
-      },
-      { status: 502 }
-    );
-  }
+  return executeEscrowPayout({
+    admin,
+    order,
+    claimedOrder,
+    transferReference,
+    verifyExistingFirst: true,
+    preClaimProductName: order.product_name ?? null,
+    logPrefix: "[retry-payout]",
+  });
 }

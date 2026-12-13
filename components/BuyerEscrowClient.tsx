@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import type { EscrowOrder } from "@/lib/supabase";
 import { formatNaira } from "@/lib/format";
+import { calculatePayoutAmounts } from "@/lib/fees";
 import { BRAND_NAME } from "@/lib/constants";
 import {
   type BuyerProfile,
@@ -478,7 +479,10 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
 
   const itemPrice = Number(order.amount);
   const deliveryFee = Number(order.delivery_fee || 0);
-  const total = itemPrice + deliveryFee;
+  const { grossNaira: total, netNaira } = calculatePayoutAmounts(
+    order.amount,
+    order.delivery_fee
+  );
   const escrowReference =
     order.paystack_reference || `#${order.id.slice(0, 8).toUpperCase()}`;
 
@@ -510,6 +514,7 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
     `Status: Funds Released & Settled`,
     `Item: ${order.item_title}`,
     `Total Paid: ${formatNaira(total)}`,
+    `Seller Net Payout: ${formatNaira(netNaira)}`,
     `Seller: ${order.seller_name}`,
     `Buyer: ${order.buyer_name || savedBuyer?.fullName || "Verified Buyer"}`,
     `Released: ${timestamps.releasedAt || "Confirmed"}`,
@@ -918,9 +923,17 @@ export function BuyerEscrowClient({ orderId }: BuyerEscrowClientProps) {
                     </span>
                   </div>
                   <div className="flex items-center justify-between px-4 py-3">
-                    <span className="text-zinc-500 font-medium">Amount Settled</span>
+                    <span className="text-zinc-500 font-medium">Total Paid</span>
                     <span className="font-mono text-sm font-extrabold text-emerald-700 tabular-nums">
                       {formatNaira(total)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="text-zinc-500 font-medium">
+                      Seller Net Payout
+                    </span>
+                    <span className="font-mono font-bold text-zinc-900 tabular-nums">
+                      {formatNaira(netNaira)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between px-4 py-3">

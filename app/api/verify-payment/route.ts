@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { PaystackError, verifyTransaction } from "@/lib/paystack";
 import { isSha256Hex } from "@/lib/crypto";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import {
+  ensureHeldOrderBuyerKeyHash,
+  persistBuyerKeyHash,
+} from "@/lib/escrow-payment";
 
 export const runtime = "nodejs";
 
@@ -35,7 +39,7 @@ async function verifyPayment(request: NextRequest, body?: Record<string, unknown
     const admin = getSupabaseAdmin();
     const { data: order, error: orderError } = await admin
       .from("escrow_orders")
-      .select("id, amount, delivery_fee, status")
+      .select("id, amount, delivery_fee, status, paystack_reference")
       .eq("id", resolvedOrderId)
       .maybeSingle();
 
@@ -61,6 +65,18 @@ async function verifyPayment(request: NextRequest, body?: Record<string, unknown
     }
 
     if (order.status === "HELD_IN_ESCROW") {
+      const heldResult = await ensureHeldOrderBuyerKeyHash(
+        admin,
+        order,
+        reference,
+        transaction.metadata?.buyer_key_hash
+      );
+      if (!heldResult.ok) {
+        return NextResponse.json(
+          { success: false, error: heldResult.error },
+          { status: heldResult.status }
+        );
+      }
       return NextResponse.json({ success: true, status: order.status });
     }
     if (order.status !== "PENDING_PAYMENT") {
@@ -109,18 +125,40 @@ async function verifyPayment(request: NextRequest, body?: Record<string, unknown
       return NextResponse.json({ success: false, error: "Unable to update payment status" }, { status: 500 });
     }
     if (!updated) {
+      const { data: latest } = await admin
+        .from("escrow_orders")
+        .select("id, status, paystack_reference")
+        .eq("id", order.id)
+        .maybeSingle();
+
+      if (latest?.status === "HELD_IN_ESCROW") {
+        const heldResult = await ensureHeldOrderBuyerKeyHash(
+          admin,
+          latest,
+          reference,
+          buyerKeyHash
+        );
+        if (!heldResult.ok) {
+          return NextResponse.json(
+            { success: false, error: heldResult.error },
+            { status: heldResult.status }
+          );
+        }
+        return NextResponse.json({ success: true, status: "HELD_IN_ESCROW" });
+      }
       return NextResponse.json({ success: false, error: "Order status changed during verification" }, { status: 409 });
     }
 
-    // Store buyer_key_hash only on the PENDING_PAYMENT -> HELD_IN_ESCROW transition and never overwrite.
-    const { error: secretError } = await admin
-      .from("escrow_order_secrets")
-      .update({ buyer_key_hash: buyerKeyHash })
-      .eq("order_id", order.id)
-      .is("buyer_key_hash", null);
-
-    if (secretError) {
-      console.error(`[verify-payment] failed to store buyer_key_hash for ${order.id}:`, secretError.message);
+    // Store buyer_key_hash only on the PENDING_PAYMENT -> HELD_IN_ESCROW transition and fail if storing fails.
+    const secretResult = await persistBuyerKeyHash(admin, order.id, buyerKeyHash);
+    if (!secretResult.ok) {
+      console.error(
+        `[verify-payment] failed to store buyer_key_hash for ${order.id}: ${secretResult.error}`
+      );
+      return NextResponse.json(
+        { success: false, error: secretResult.error },
+        { status: secretResult.status }
+      );
     }
 
     return NextResponse.json({ success: true, status: updated.status });

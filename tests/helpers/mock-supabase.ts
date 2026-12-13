@@ -1,6 +1,7 @@
 export interface MockDbState {
   orders: Map<string, Record<string, unknown>>;
   secrets: Map<string, Record<string, unknown>>;
+  failNextSecretUpdateMessage: string | null;
 }
 
 function getStore(): MockDbState {
@@ -9,6 +10,7 @@ function getStore(): MockDbState {
     g.__safeamMockDb = {
       orders: new Map(),
       secrets: new Map(),
+      failNextSecretUpdateMessage: null,
     };
   }
   return g.__safeamMockDb;
@@ -18,6 +20,15 @@ export function resetMockDb() {
   const store = getStore();
   store.orders.clear();
   store.secrets.clear();
+  store.failNextSecretUpdateMessage = null;
+}
+
+export function setFailNextSecretUpdate(message: string | null) {
+  getStore().failNextSecretUpdateMessage = message;
+}
+
+export function deleteMockSecret(id: string) {
+  getStore().secrets.delete(id);
 }
 
 export function seedMockOrder(
@@ -148,6 +159,14 @@ class MockQueryBuilder {
     }
 
     if (this.op === "update" && this.patch) {
+      if (
+        this.table === "escrow_order_secrets" &&
+        store.failNextSecretUpdateMessage
+      ) {
+        const message = store.failNextSecretUpdateMessage;
+        store.failNextSecretUpdateMessage = null;
+        return { data: null, error: { message } };
+      }
       const updatedRows: Record<string, unknown>[] = [];
       for (const key of matchingKeys) {
         const current = map.get(key);

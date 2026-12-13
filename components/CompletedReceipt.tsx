@@ -11,8 +11,9 @@ import {
 } from "lucide-react";
 import { formatNaira } from "@/lib/format";
 import { maskAccountNumber } from "@/lib/banks";
+import { calculatePayoutAmounts } from "@/lib/fees";
 import { BRAND_NAME, VAULT_NAME } from "@/lib/constants";
-import type { EscrowOrder } from "@/lib/supabase";
+import { parsePayoutMetadata, type EscrowOrder } from "@/lib/supabase";
 import type { BuyerProfile, OrderTimestamps } from "@/lib/storage";
 
 interface CompletedReceiptProps {
@@ -28,7 +29,13 @@ export function CompletedReceipt({
 }: CompletedReceiptProps) {
   const [copied, setCopied] = useState(false);
 
-  const total = Number(order.amount) + Number(order.delivery_fee || 0);
+  const { grossNaira, feeNaira, netNaira } = calculatePayoutAmounts(
+    order.amount,
+    order.delivery_fee
+  );
+  const payoutMeta = parsePayoutMetadata(order);
+  const netPayout =
+    typeof payoutMeta?.amount === "number" ? payoutMeta.amount : netNaira;
 
   const depositedTime =
     timestamps?.depositedAt ||
@@ -56,7 +63,9 @@ export function CompletedReceipt({
 ====================================
 Order ID: #${order.id.slice(0, 8).toUpperCase()}
 Item: ${order.item_title}
-Amount: ${formatNaira(total)}
+Gross Amount: ${formatNaira(grossNaira)}
+Platform Fee (1.5%): -${formatNaira(feeNaira)}
+Net Payout: ${formatNaira(netPayout)}
 
 MERCHANT DETAILS:
 - Name: ${order.seller_name}
@@ -146,9 +155,23 @@ Protected by ${VAULT_NAME}
         </div>
 
         <div className="flex items-center justify-between">
-          <span className="text-zinc-500">Total Escrow Amount</span>
+          <span className="text-zinc-500">Gross Escrow Paid</span>
+          <span className="font-mono font-semibold text-zinc-800 tabular-nums">
+            {formatNaira(grossNaira)}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-zinc-500">Platform Fee (1.5%)</span>
+          <span className="font-mono font-semibold text-zinc-600 tabular-nums">
+            -{formatNaira(feeNaira)}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-zinc-500 font-semibold">Net Seller Payout</span>
           <span className="font-mono text-lg font-extrabold text-emerald-700 tabular-nums">
-            {formatNaira(total)}
+            {formatNaira(netPayout)}
           </span>
         </div>
 

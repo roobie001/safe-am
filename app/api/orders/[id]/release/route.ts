@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import {
-  PaystackError,
-  createTransferRecipient,
-  initiateTransfer,
-  verifyTransfer,
-} from "@/lib/paystack";
 import { safeEqual, sha256Hex } from "@/lib/crypto";
-import { BRAND_NAME } from "@/lib/constants";
+import { calculatePayoutAmounts } from "@/lib/fees";
+import { executeEscrowPayout, type PayoutOrderRecord } from "@/lib/escrow-payout";
 import type { PayoutMetadata } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -43,16 +38,7 @@ export async function POST(
   }
 
   let admin: ReturnType<typeof getSupabaseAdmin>;
-  let order: Record<string, unknown> & {
-    id: string;
-    status: string;
-    item_title: string;
-    amount: number;
-    delivery_fee: number;
-    seller_bank_code: string | null;
-    seller_account_number: string | null;
-    seller_name: string | null;
-  };
+  let order: Record<string, unknown> & PayoutOrderRecord;
 
   try {
     admin = getSupabaseAdmin();
@@ -120,16 +106,15 @@ export async function POST(
     );
   }
 
-  const grossAmount = Number(order.amount) + Number(order.delivery_fee || 0);
-  const amountKobo = Math.round(grossAmount * 100);
+  const { netNaira } = calculatePayoutAmounts(order.amount, order.delivery_fee);
   const transferReference = `payout_${order.id}`;
 
-  // Atomically claim the order BEFORE calling Paystack transfer so two
-  // simultaneous release requests can trigger at most one payout.
+  // Atomically claim the order BEFORE running test-mode or Paystack transfer logic
+  // so two simultaneous release requests can trigger at most one payout.
   const claimMeta: PayoutMetadata = {
     payout_status: "PROCESSING",
     transfer_reference: transferReference,
-    amount: grossAmount,
+    amount: netNaira,
     updated_at: new Date().toISOString(),
   };
 
@@ -163,156 +148,12 @@ export async function POST(
     );
   }
 
-  try {
-    const recipient = await createTransferRecipient({
-      name: order.seller_name,
-      account_number: order.seller_account_number,
-      bank_code: order.seller_bank_code,
-    });
-
-    const transfer = await initiateTransfer({
-      amount: amountKobo,
-      recipient: recipient.data.recipient_code,
-      reference: transferReference,
-      reason: `${BRAND_NAME} Escrow Payout - ${String(order.item_title)}`,
-    });
-
-    const transferCode = transfer.data.transfer_code;
-    const finalTransferRef = transfer.data.reference ?? transferReference;
-
-    const payoutMeta: PayoutMetadata = {
-      payout_status: "PROCESSING",
-      transfer_code: transferCode,
-      transfer_reference: finalTransferRef,
-      amount: grossAmount,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data: updated, error: updateError } = await admin
-      .from("escrow_orders")
-      .update({
-        transfer_code: transferCode,
-        transfer_reference: finalTransferRef,
-        product_name: JSON.stringify(payoutMeta),
-      })
-      .eq("id", order.id)
-      .select("*")
-      .maybeSingle();
-
-    if (updateError || !updated) {
-      console.error(
-        `[release] transfer ${transferCode} initiated for order ${order.id} but DB update failed:`,
-        updateError?.message
-      );
-      return NextResponse.json({
-        success: true,
-        order: claimedOrder,
-        transfer_code: transferCode,
-        transfer_reference: finalTransferRef,
-        payout: payoutMeta,
-      });
-    }
-
-    return NextResponse.json({
-      success: true,
-      order: updated,
-      transfer_code: transferCode,
-      transfer_reference: finalTransferRef,
-      payout: payoutMeta,
-    });
-  } catch (error) {
-    const message =
-      error instanceof PaystackError
-        ? error.message
-        : error instanceof Error
-        ? error.message
-        : "Failed to initiate payout.";
-
-    // If transfer timed out or returned a 5xx, check Paystack with the deterministic
-    // payout_<orderId> reference so we neither lose nor repeat an accepted transfer.
-    const isAmbiguousTimeout =
-      !(error instanceof PaystackError) || error.status >= 500;
-
-    if (isAmbiguousTimeout) {
-      try {
-        const verified = await verifyTransfer(transferReference);
-        const existingStatus = verified.data.status?.toLowerCase();
-        const resolvedStatus: PayoutMetadata["payout_status"] =
-          existingStatus === "success"
-            ? "SETTLED"
-            : existingStatus === "failed" || existingStatus === "reversed"
-            ? "FAILED"
-            : "PROCESSING";
-
-        const recoveredMeta: PayoutMetadata = {
-          payout_status: resolvedStatus,
-          transfer_code: verified.data.transfer_code,
-          transfer_reference: verified.data.reference ?? transferReference,
-          amount: grossAmount,
-          ...(resolvedStatus === "SETTLED"
-            ? {
-                settled_at:
-                  verified.data.transferred_at || new Date().toISOString(),
-              }
-            : {}),
-          ...(resolvedStatus === "FAILED"
-            ? { failure_reason: "Paystack transfer failed or was reversed." }
-            : {}),
-          updated_at: new Date().toISOString(),
-        };
-
-        const { data: recoveredOrder } = await admin
-          .from("escrow_orders")
-          .update({
-            transfer_code: verified.data.transfer_code,
-            transfer_reference: recoveredMeta.transfer_reference,
-            product_name: JSON.stringify(recoveredMeta),
-          })
-          .eq("id", order.id)
-          .select("*")
-          .maybeSingle();
-
-        if (resolvedStatus !== "FAILED") {
-          return NextResponse.json({
-            success: true,
-            order: recoveredOrder ?? claimedOrder,
-            transfer_code: verified.data.transfer_code,
-            transfer_reference: recoveredMeta.transfer_reference,
-            payout: recoveredMeta,
-          });
-        }
-      } catch {
-        // verifyTransfer failed or 404'd — mark FAILED below so seller can retry safely
-      }
-    }
-
-    const failedMeta: PayoutMetadata = {
-      payout_status: "FAILED",
-      transfer_reference: transferReference,
-      amount: grossAmount,
-      failure_reason: message,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data: failedOrder } = await admin
-      .from("escrow_orders")
-      .update({
-        transfer_reference: transferReference,
-        product_name: JSON.stringify(failedMeta),
-      })
-      .eq("id", order.id)
-      .select("*")
-      .maybeSingle();
-
-    console.error(`[release] payout failed for order ${order.id}:`, message);
-    return NextResponse.json(
-      {
-        success: false,
-        error: message,
-        order: failedOrder ?? claimedOrder,
-        payout: failedMeta,
-      },
-      { status: 502 }
-    );
-  }
+  return executeEscrowPayout({
+    admin,
+    order,
+    claimedOrder,
+    transferReference,
+    verifyExistingFirst: false,
+    logPrefix: "[release]",
+  });
 }

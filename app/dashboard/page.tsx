@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { formatNaira } from "@/lib/format";
 import { NIGERIAN_BANKS, maskAccountNumber } from "@/lib/banks";
-import { PLATFORM_FEE_RATE } from "@/lib/fees";
+import { calculatePayoutAmounts } from "@/lib/fees";
 import { BRAND_NAME, VAULT_NAME } from "@/lib/constants";
 import {
   type EscrowOrder,
@@ -539,8 +539,10 @@ export default function DashboardPage() {
 
     if (ledgerOrders.length > 0) {
       for (const order of ledgerOrders) {
-        const gross = Number(order.amount) + Number(order.delivery_fee || 0);
-        const net = gross * (1 - PLATFORM_FEE_RATE);
+        const { netNaira } = calculatePayoutAmounts(
+          order.amount,
+          order.delivery_fee
+        );
 
         if (
           order.status === "PENDING_PAYMENT" ||
@@ -551,14 +553,16 @@ export default function DashboardPage() {
         }
 
         if (order.status === "HELD_IN_ESCROW" || order.status === "DISPATCHED") {
-          held += net;
+          held += netNaira;
         } else if (order.status === "FUNDS_RELEASED") {
           const payout =
             parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
+          const payoutNet =
+            typeof payout?.amount === "number" ? payout.amount : netNaira;
           if (payout?.payout_status === "SETTLED") {
-            settled += net;
+            settled += payoutNet;
           } else {
-            held += net;
+            held += payoutNet;
           }
         }
       }

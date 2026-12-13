@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { safeEqual } from "@/lib/crypto";
+import { calculatePayoutAmounts } from "@/lib/fees";
 import type { PayoutMetadata } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -81,7 +82,10 @@ export async function POST(
       }
     }
 
-    const grossAmount = Number(order.amount) + Number(order.delivery_fee || 0);
+    const { netNaira } = calculatePayoutAmounts(
+      order.amount,
+      order.delivery_fee
+    );
 
     const updatedPayout: PayoutMetadata = {
       ...existingMeta,
@@ -93,7 +97,7 @@ export async function POST(
         body.bankSessionRef ||
         existingMeta.transfer_reference ||
         `payout_${order.id}`,
-      amount: existingMeta.amount || grossAmount,
+      amount: netNaira,
       settled_at: new Date().toISOString(),
       manual_settlement: body.manual !== false,
       updated_at: new Date().toISOString(),

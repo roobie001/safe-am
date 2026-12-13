@@ -14,7 +14,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { formatNaira } from "@/lib/format";
-import { PLATFORM_FEE_RATE } from "@/lib/fees";
+import { calculatePayoutAmounts } from "@/lib/fees";
 import {
   type EscrowOrder,
   parsePayoutMetadata,
@@ -111,18 +111,22 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
     let settled = 0;
 
     for (const order of orders) {
-      const gross = Number(order.amount) + Number(order.delivery_fee || 0);
-      const net = gross * (1 - PLATFORM_FEE_RATE);
+      const { netNaira } = calculatePayoutAmounts(
+        order.amount,
+        order.delivery_fee
+      );
 
       if (order.status === "HELD_IN_ESCROW" || order.status === "DISPATCHED") {
-        held += net;
+        held += netNaira;
       } else if (order.status === "FUNDS_RELEASED") {
         const payout =
           parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
+        const payoutNet =
+          typeof payout?.amount === "number" ? payout.amount : netNaira;
         if (payout?.payout_status === "SETTLED") {
-          settled += net;
+          settled += payoutNet;
         } else {
-          pending += net;
+          pending += payoutNet;
         }
       }
     }
@@ -266,11 +270,14 @@ export function SellerDashboard({ isOpen, onClose }: SellerDashboardProps) {
             ) : (
               <div className="space-y-2.5">
                 {orders.map((order) => {
-                  const gross =
-                    Number(order.amount) + Number(order.delivery_fee || 0);
-                  const net = gross * (1 - PLATFORM_FEE_RATE);
                   const payout =
                     parsePayoutMetadata(order) || getOrderPayoutInfo(order.id);
+                  const { netNaira } = calculatePayoutAmounts(
+                    order.amount,
+                    order.delivery_fee
+                  );
+                  const net =
+                    typeof payout?.amount === "number" ? payout.amount : netNaira;
                   const isSettled =
                     order.status === "FUNDS_RELEASED" &&
                     payout?.payout_status === "SETTLED";

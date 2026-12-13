@@ -23,6 +23,7 @@ export interface VerifiedTransaction {
 }
 
 export interface MockPaystackState {
+  testMode: boolean;
   verifyTransactionImpl: (reference: string) => Promise<{
     status: boolean;
     message: string;
@@ -68,6 +69,7 @@ export interface MockPaystackState {
 
 function defaultState(): MockPaystackState {
   return {
+    testMode: false,
     verifyTransactionImpl: async (reference: string) => {
       throw new PaystackError(`Unmocked transaction ${reference}`, 404);
     },
@@ -111,7 +113,7 @@ export function resetMockPaystack() {
 }
 
 export function isPaystackTestMode() {
-  return true;
+  return getPaystackMockState().testMode;
 }
 
 export function getSecretKey() {

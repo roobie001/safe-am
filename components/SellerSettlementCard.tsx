@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { formatNaira } from "@/lib/format";
 import { maskAccountNumber } from "@/lib/banks";
-import { PLATFORM_FEE_RATE } from "@/lib/fees";
+import { calculatePayoutAmounts } from "@/lib/fees";
 import {
   type EscrowOrder,
   type PayoutMetadata,
@@ -52,8 +52,12 @@ export function SellerSettlementCard({
     order.transfer_reference ||
     `payout_${order.id}`;
 
-  const grossAmount = Number(order.amount) + Number(order.delivery_fee || 0);
-  const netPayout = grossAmount * (1 - PLATFORM_FEE_RATE);
+  const { netNaira } = calculatePayoutAmounts(order.amount, order.delivery_fee);
+  const netPayout =
+    typeof payout?.amount === "number" ? payout.amount : netNaira;
+  const hasTransferCode = Boolean(
+    payout?.transfer_code?.trim() || order.transfer_code?.trim()
+  );
 
   const bankName = order.seller_bank || "Bank";
   const maskedAcc =
@@ -219,6 +223,27 @@ export function SellerSettlementCard({
             interbank settlement and will update automatically upon webhook
             confirmation.
           </p>
+
+          {!hasTransferCode && sellerKey && (
+            <button
+              type="button"
+              onClick={handleRetryPayout}
+              disabled={busy}
+              className="w-full h-11 px-4 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60"
+            >
+              {busy ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Verifying Payout...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-4 w-4" />
+                  <span>Verify / Complete Payout Transfer</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       )}
 

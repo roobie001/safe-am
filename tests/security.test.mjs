@@ -19,6 +19,7 @@ const jiti = createJiti(import.meta.url, {
 
 const mockDb = await jiti.import("./helpers/mock-supabase.ts");
 const mockPaystack = await jiti.import("./helpers/mock-paystack.ts");
+const feesHelper = await jiti.import("../lib/fees.ts");
 const releaseRoute = await jiti.import("../app/api/orders/[id]/release/route.ts");
 const retryPayoutRoute = await jiti.import("../app/api/orders/[id]/retry-payout/route.ts");
 const verifyPaymentRoute = await jiti.import("../app/api/verify-payment/route.ts");
@@ -181,7 +182,7 @@ describe("SafeAm escrow security & integrity guarantees", () => {
     assert.deepEqual(statuses, [200, 409]);
     assert.equal(psState.calls.initiateTransfer.length, 1);
     assert.equal(psState.calls.initiateTransfer[0].reference, `payout_${ORDER_ID}`);
-    assert.equal(psState.calls.initiateTransfer[0].amount, 5300000);
+    assert.equal(psState.calls.initiateTransfer[0].amount, 5220500);
   });
 
   it("3b. Failed transfer marks payout FAILED and seller retry-payout triggers at most one transfer", async () => {
@@ -263,7 +264,7 @@ describe("SafeAm escrow security & integrity guarantees", () => {
         reference,
         transfer_code: "TRF_recovered_002",
         status: "pending",
-        amount: 5300000,
+        amount: 5220500,
       },
     });
     const timeoutRes = await releaseRoute.POST(
@@ -436,7 +437,7 @@ describe("SafeAm escrow security & integrity guarantees", () => {
       data: {
         reference: `payout_${ORDER_ID_2}`,
         transfer_code: "TRF_wh_002",
-        amount: 5300000,
+        amount: 5220500,
         transferred_at: "2026-12-12T13:00:00.000Z",
       },
     });
@@ -541,5 +542,480 @@ describe("SafeAm escrow security & integrity guarantees", () => {
     assert.equal(resolveReleaseRes.status, 200);
     assert.equal(mockDb.getMockOrder(ORDER_ID)?.status, "FUNDS_RELEASED");
     assert.equal(mockPaystack.getPaystackMockState().calls.initiateTransfer.length, 1);
+  });
+
+  it("8. verify-payment and charge.success reject failed/missing buyer_key_hash writes and backfill missing hashes on HELD_IN_ESCROW retries", async () => {
+    const psState = mockPaystack.getPaystackMockState();
+
+    // A) verify-payment fails when DB write of buyer_key_hash errors, and retry on HELD_IN_ESCROW backfills it when reference matches
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        status: "PENDING_PAYMENT",
+        paystack_reference: null,
+        paid_at: null,
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: null }
+    );
+    psState.verifyTransactionImpl = async (reference) => ({
+      status: true,
+      message: "Verified",
+      data: {
+        reference,
+        status: "success",
+        amount: 5300000,
+        currency: "NGN",
+        paid_at: "2026-12-13T00:00:00.000Z",
+        metadata: {
+          order_id: ORDER_ID,
+          buyer_key_hash: BUYER_KEY_HASH,
+          buyer_name: "Ada",
+          buyer_phone: "08011112222",
+          delivery_address: "Lekki Phase 1",
+        },
+      },
+    });
+
+    mockDb.setFailNextSecretUpdate("simulated secret table write failure");
+    const failedSecretWrite = await verifyPaymentRoute.POST(
+      makeRequest("http://localhost/api/verify-payment", {
+        body: { orderId: ORDER_ID, reference: "ref_paid_retry_1" },
+      })
+    );
+    assert.equal(failedSecretWrite.status, 500);
+    assert.equal(mockDb.getMockOrder(ORDER_ID)?.status, "HELD_IN_ESCROW");
+    assert.equal(mockDb.getMockSecret(ORDER_ID)?.buyer_key_hash, null);
+
+    // Retry with a different transaction reference must be rejected
+    psState.verifyTransactionImpl = async (reference) => ({
+      status: true,
+      message: "Verified",
+      data: {
+        reference,
+        status: "success",
+        amount: 5300000,
+        currency: "NGN",
+        metadata: { order_id: ORDER_ID, buyer_key_hash: BUYER_KEY_HASH },
+      },
+    });
+    const wrongRefRetry = await verifyPaymentRoute.POST(
+      makeRequest("http://localhost/api/verify-payment", {
+        body: { orderId: ORDER_ID, reference: "ref_other_tx" },
+      })
+    );
+    assert.equal(wrongRefRetry.status, 409);
+    assert.equal(mockDb.getMockSecret(ORDER_ID)?.buyer_key_hash, null);
+
+    // Retry with the paying paystack_reference backfills missing buyer_key_hash
+    const goodRetry = await verifyPaymentRoute.POST(
+      makeRequest("http://localhost/api/verify-payment", {
+        body: { orderId: ORDER_ID, reference: "ref_paid_retry_1" },
+      })
+    );
+    assert.equal(goodRetry.status, 200);
+    assert.equal(mockDb.getMockSecret(ORDER_ID)?.buyer_key_hash, BUYER_KEY_HASH);
+
+    // Calling again when same hash is already stored updates 0 rows but succeeds (200)
+    const idempotentRetry = await verifyPaymentRoute.POST(
+      makeRequest("http://localhost/api/verify-payment", {
+        body: { orderId: ORDER_ID, reference: "ref_paid_retry_1" },
+      })
+    );
+    assert.equal(idempotentRetry.status, 200);
+
+    // B) charge.success webhook returns 500 on failed secret write or missing secret row, and backfills HELD_IN_ESCROW retry
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        id: ORDER_ID_2,
+        status: "PENDING_PAYMENT",
+        paystack_reference: null,
+        paid_at: null,
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: null }
+    );
+    const webhookBody = JSON.stringify({
+      event: "charge.success",
+      data: {
+        reference: "ref_wh_retry_2",
+        amount: 5300000,
+        currency: "NGN",
+        metadata: { order_id: ORDER_ID_2, buyer_key_hash: BUYER_KEY_HASH },
+      },
+    });
+
+    mockDb.setFailNextSecretUpdate("simulated webhook secret DB error");
+    const whFail = await webhookRoute.POST(
+      makeRequest("http://localhost/api/webhooks/paystack", {
+        headers: { "x-paystack-signature": signWebhook(webhookBody, TEST_WEBHOOK_SECRET) },
+        body: webhookBody,
+      })
+    );
+    assert.equal(whFail.status, 500);
+    assert.equal(mockDb.getMockSecret(ORDER_ID_2)?.buyer_key_hash, null);
+
+    // Webhook retry with mismatched reference must fail (409)
+    const wrongWhBody = JSON.stringify({
+      event: "charge.success",
+      data: {
+        reference: "ref_wh_mismatch",
+        amount: 5300000,
+        currency: "NGN",
+        metadata: { order_id: ORDER_ID_2, buyer_key_hash: BUYER_KEY_HASH },
+      },
+    });
+    const whMismatch = await webhookRoute.POST(
+      makeRequest("http://localhost/api/webhooks/paystack", {
+        headers: { "x-paystack-signature": signWebhook(wrongWhBody, TEST_WEBHOOK_SECRET) },
+        body: wrongWhBody,
+      })
+    );
+    assert.equal(whMismatch.status, 409);
+
+    // Webhook retry with matching paystack_reference succeeds and fills missing hash
+    const whRetry = await webhookRoute.POST(
+      makeRequest("http://localhost/api/webhooks/paystack", {
+        headers: { "x-paystack-signature": signWebhook(webhookBody, TEST_WEBHOOK_SECRET) },
+        body: webhookBody,
+      })
+    );
+    assert.equal(whRetry.status, 200);
+    assert.equal(mockDb.getMockSecret(ORDER_ID_2)?.buyer_key_hash, BUYER_KEY_HASH);
+
+    // If secret row itself is deleted (0 rows updated and none stored), webhook returns 500
+    mockDb.seedMockOrder(
+      makeBaseOrder({ id: ORDER_ID_2, status: "PENDING_PAYMENT", paystack_reference: null }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: null }
+    );
+    mockDb.deleteMockSecret(ORDER_ID_2);
+    const whMissingRow = await webhookRoute.POST(
+      makeRequest("http://localhost/api/webhooks/paystack", {
+        headers: { "x-paystack-signature": signWebhook(webhookBody, TEST_WEBHOOK_SECRET) },
+        body: webhookBody,
+      })
+    );
+    assert.equal(whMissingRow.status, 500);
+  });
+
+  it("9. Restores Paystack test-mode branch and Starter Business fallback in release and retry-payout with auth + atomic claim", async () => {
+    const psState = mockPaystack.getPaystackMockState();
+
+    // A) Test mode in release: enforces auth + atomic claim, makes 0 transfer calls, sets PROCESSING
+    psState.testMode = true;
+    mockDb.seedMockOrder(makeBaseOrder({ status: "DISPATCHED" }), {
+      seller_secret_key: SELLER_KEY,
+      buyer_key_hash: BUYER_KEY_HASH,
+    });
+
+    const unauthTestMode = await releaseRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/release`, {
+        headers: { "x-buyer-key": SELLER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(unauthTestMode.status, 403);
+
+    const [tm1, tm2] = await Promise.all([
+      releaseRoute.POST(
+        makeRequest(`http://localhost/api/orders/${ORDER_ID}/release`, {
+          headers: { "x-buyer-key": BUYER_KEY },
+        }),
+        { params: Promise.resolve({ id: ORDER_ID }) }
+      ),
+      releaseRoute.POST(
+        makeRequest(`http://localhost/api/orders/${ORDER_ID}/release`, {
+          headers: { "x-buyer-key": BUYER_KEY },
+        }),
+        { params: Promise.resolve({ id: ORDER_ID }) }
+      ),
+    ]);
+    assert.deepEqual([tm1.status, tm2.status].sort((a, b) => a - b), [200, 409]);
+    const okTestRes = tm1.status === 200 ? tm1 : tm2;
+    const okTestJson = await okTestRes.json();
+    assert.equal(okTestJson.testMode, true);
+    assert.equal(okTestJson.payout.payout_status, "PROCESSING");
+    assert.equal(okTestJson.payout.amount, 52205);
+    assert.equal(psState.calls.createTransferRecipient.length, 0);
+    assert.equal(psState.calls.initiateTransfer.length, 0);
+
+    // B) Test mode in retry-payout
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        id: ORDER_ID_2,
+        status: "FUNDS_RELEASED",
+        product_name: JSON.stringify({
+          payout_status: "FAILED",
+          transfer_reference: `payout_${ORDER_ID_2}`,
+        }),
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+    const retryTestRes = await retryPayoutRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID_2}/retry-payout`, {
+        headers: { "x-seller-key": SELLER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID_2 }) }
+    );
+    assert.equal(retryTestRes.status, 200);
+    const retryTestJson = await retryTestRes.json();
+    assert.equal(retryTestJson.testMode, true);
+    assert.equal(retryTestJson.payout.payout_status, "PROCESSING");
+    assert.equal(psState.calls.verifyTransfer.length, 0);
+    assert.equal(psState.calls.initiateTransfer.length, 0);
+
+    // C) Starter Business fallback in live mode (release + retry-payout) with atomic claim
+    psState.testMode = false;
+    psState.initiateTransferImpl = async () => {
+      throw new mockPaystack.PaystackError(
+        "You cannot initiate third party payouts as a starter business",
+        400
+      );
+    };
+    mockDb.seedMockOrder(makeBaseOrder({ status: "DISPATCHED" }), {
+      seller_secret_key: SELLER_KEY,
+      buyer_key_hash: BUYER_KEY_HASH,
+    });
+
+    const [sb1, sb2] = await Promise.all([
+      releaseRoute.POST(
+        makeRequest(`http://localhost/api/orders/${ORDER_ID}/release`, {
+          headers: { "x-buyer-key": BUYER_KEY },
+        }),
+        { params: Promise.resolve({ id: ORDER_ID }) }
+      ),
+      releaseRoute.POST(
+        makeRequest(`http://localhost/api/orders/${ORDER_ID}/release`, {
+          headers: { "x-buyer-key": BUYER_KEY },
+        }),
+        { params: Promise.resolve({ id: ORDER_ID }) }
+      ),
+    ]);
+    assert.deepEqual([sb1.status, sb2.status].sort((a, b) => a - b), [200, 409]);
+    const starterJson = await (sb1.status === 200 ? sb1 : sb2).json();
+    assert.equal(starterJson.starterBusiness, true);
+    assert.equal(starterJson.payout.payout_status, "PROCESSING");
+    assert.equal(starterJson.payout.manual_settlement, true);
+    assert.equal(starterJson.payout.amount, 52205);
+
+    // Starter Business fallback in retry-payout as well
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        id: ORDER_ID_2,
+        status: "FUNDS_RELEASED",
+        product_name: JSON.stringify({
+          payout_status: "FAILED",
+          transfer_reference: `payout_${ORDER_ID_2}`,
+        }),
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+    const retryStarter = await retryPayoutRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID_2}/retry-payout`, {
+        headers: { "x-seller-key": SELLER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID_2 }) }
+    );
+    assert.equal(retryStarter.status, 200);
+    const retryStarterJson = await retryStarter.json();
+    assert.equal(retryStarterJson.starterBusiness, true);
+    assert.equal(retryStarterJson.payout.payout_status, "PROCESSING");
+    assert.equal(retryStarterJson.payout.manual_settlement, true);
+  });
+
+  it("10. PROCESSING payout with no transfer_code is recoverable: verifies payout_<orderId> first and never treats network error as none exists", async () => {
+    const psState = mockPaystack.getPaystackMockState();
+
+    // Seed stuck PROCESSING order with no transfer_code
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        status: "FUNDS_RELEASED",
+        transfer_code: null,
+        transfer_reference: `payout_${ORDER_ID}`,
+        product_name: JSON.stringify({
+          payout_status: "PROCESSING",
+          transfer_reference: `payout_${ORDER_ID}`,
+          amount: 52205,
+        }),
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+
+    // A) Network error on verifyTransfer must NOT trigger initiateTransfer and must keep order recoverable
+    psState.verifyTransferImpl = async () => {
+      throw new Error("ECONNRESET");
+    };
+    const netErrRes = await retryPayoutRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/retry-payout`, {
+        headers: { "x-seller-key": SELLER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(netErrRes.status, 502);
+    assert.equal(psState.calls.verifyTransfer.length, 1);
+    assert.equal(psState.calls.initiateTransfer.length, 0);
+    assert.equal(mockDb.getMockOrder(ORDER_ID)?.transfer_code, null);
+    assert.equal(
+      JSON.parse(String(mockDb.getMockOrder(ORDER_ID)?.product_name)).payout_status,
+      "PROCESSING"
+    );
+
+    // B) If Paystack reports an existing transfer, recover it without initiating a duplicate
+    psState.verifyTransferImpl = async (reference) => ({
+      status: true,
+      message: "Found",
+      data: {
+        reference,
+        transfer_code: "TRF_already_created_77",
+        status: "pending",
+        amount: 5220500,
+      },
+    });
+    const recoveredRes = await retryPayoutRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/retry-payout`, {
+        headers: { "x-seller-key": SELLER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(recoveredRes.status, 200);
+    assert.equal(psState.calls.initiateTransfer.length, 0);
+    assert.equal(mockDb.getMockOrder(ORDER_ID)?.transfer_code, "TRF_already_created_77");
+
+    // C) Once transfer_code exists on a PROCESSING payout, retry-payout refuses duplicate recovery (409)
+    const duplicateRes = await retryPayoutRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/retry-payout`, {
+        headers: { "x-seller-key": SELLER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(duplicateRes.status, 409);
+
+    // D) If Paystack confirms 404 (none exists) on stuck PROCESSING w/o transfer_code, start transfer
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        id: ORDER_ID_2,
+        status: "FUNDS_RELEASED",
+        transfer_code: null,
+        transfer_reference: `payout_${ORDER_ID_2}`,
+        product_name: JSON.stringify({
+          payout_status: "PROCESSING",
+          transfer_reference: `payout_${ORDER_ID_2}`,
+          amount: 52205,
+        }),
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+    psState.verifyTransferImpl = async (reference) => {
+      throw new mockPaystack.PaystackError(`Transfer ${reference} not found`, 404);
+    };
+    const createdRes = await retryPayoutRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID_2}/retry-payout`, {
+        headers: { "x-seller-key": SELLER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID_2 }) }
+    );
+    assert.equal(createdRes.status, 200);
+    assert.equal(psState.calls.initiateTransfer.length, 1);
+    assert.equal(psState.calls.initiateTransfer[0].reference, `payout_${ORDER_ID_2}`);
+    assert.equal(mockDb.getMockOrder(ORDER_ID_2)?.transfer_code, "TRF_mock_001");
+  });
+
+  it("11. Net payout after PLATFORM_FEE_RATE rounded to whole kobo matches across release, retry-payout, settle, webhook, and receipts", async () => {
+    const psState = mockPaystack.getPaystackMockState();
+    // 1001 NGN gross -> 100100 kobo * 0.985 = 98598.5 -> 98599 whole kobo (985.99 Naira)
+    const oddAmounts = feesHelper.calculatePayoutAmounts(1001, 0);
+    assert.equal(oddAmounts.grossKobo, 100100);
+    assert.equal(oddAmounts.netKobo, 98599);
+    assert.equal(oddAmounts.netNaira, 985.99);
+
+    mockDb.seedMockOrder(
+      makeBaseOrder({ amount: 1001, delivery_fee: 0, status: "DISPATCHED" }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+
+    const relRes = await releaseRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID}/release`, {
+        headers: { "x-buyer-key": BUYER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID }) }
+    );
+    assert.equal(relRes.status, 200);
+    const relJson = await relRes.json();
+    assert.equal(psState.calls.initiateTransfer[0].amount, 98599);
+    assert.equal(relJson.payout.amount, 985.99);
+
+    // Retry-payout also transfers rounded whole kobo net amount (98599) and stores 985.99
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        id: ORDER_ID_2,
+        amount: 1001,
+        delivery_fee: 0,
+        status: "FUNDS_RELEASED",
+        product_name: JSON.stringify({
+          payout_status: "FAILED",
+          transfer_reference: `payout_${ORDER_ID_2}`,
+          amount: 985.99,
+        }),
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+    const retRes = await retryPayoutRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID_2}/retry-payout`, {
+        headers: { "x-seller-key": SELLER_KEY },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID_2 }) }
+    );
+    assert.equal(retRes.status, 200);
+    const retJson = await retRes.json();
+    assert.equal(psState.calls.initiateTransfer[1].amount, 98599);
+    assert.equal(retJson.payout.amount, 985.99);
+
+    // Settle route agrees with netNaira even without prior payout metadata
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        id: ORDER_ID_2,
+        amount: 1001,
+        delivery_fee: 0,
+        status: "FUNDS_RELEASED",
+        product_name: null,
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+    const settleRes = await settleRoute.POST(
+      makeRequest(`http://localhost/api/orders/${ORDER_ID_2}/settle`, {
+        headers: { "x-admin-secret": TEST_ADMIN_SECRET },
+        body: { manual: true },
+      }),
+      { params: Promise.resolve({ id: ORDER_ID_2 }) }
+    );
+    assert.equal(settleRes.status, 200);
+    assert.equal((await settleRes.json()).payout.amount, 985.99);
+
+    // transfer.success webhook agrees with netNaira (even if webhook omits amount)
+    mockDb.seedMockOrder(
+      makeBaseOrder({
+        id: ORDER_ID_2,
+        amount: 1001,
+        delivery_fee: 0,
+        status: "FUNDS_RELEASED",
+        product_name: null,
+      }),
+      { seller_secret_key: SELLER_KEY, buyer_key_hash: BUYER_KEY_HASH }
+    );
+    const whBody = JSON.stringify({
+      event: "transfer.success",
+      data: {
+        reference: `payout_${ORDER_ID_2}`,
+        transfer_code: "TRF_wh_odd",
+      },
+    });
+    const whRes = await webhookRoute.POST(
+      makeRequest("http://localhost/api/webhooks/paystack", {
+        headers: { "x-paystack-signature": signWebhook(whBody, TEST_WEBHOOK_SECRET) },
+        body: whBody,
+      })
+    );
+    assert.equal(whRes.status, 200);
+    assert.equal(
+      JSON.parse(String(mockDb.getMockOrder(ORDER_ID_2)?.product_name)).amount,
+      985.99
+    );
   });
 });

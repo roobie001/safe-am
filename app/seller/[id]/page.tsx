@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import type { EscrowOrder } from "@/lib/supabase";
 import { maskAccountNumber } from "@/lib/banks";
-import { PLATFORM_FEE_RATE } from "@/lib/fees";
+import { calculatePayoutAmounts } from "@/lib/fees";
 import { BRAND_NAME } from "@/lib/constants";
 import {
   getOrderTimestamps,
@@ -221,8 +221,10 @@ export default function SellerPage({
     );
   }
 
-  const total = Number(order.amount) + Number(order.delivery_fee || 0);
-  const netPayout = total * (1 - PLATFORM_FEE_RATE);
+  const { grossNaira: total, netNaira: netPayout } = calculatePayoutAmounts(
+    order.amount,
+    order.delivery_fee
+  );
   const isDisputed = order.status === "DISPUTED";
   const timestamps = getOrderTimestamps(order.id);
   const riderDetails = order.rider_phone
