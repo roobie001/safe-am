@@ -23,7 +23,7 @@ import { formatNaira } from "@/lib/format";
 export interface AiOrderData {
   item_name: string | null;
   price_ngn: number | null;
-  delivery_fee_ngn: number;
+  delivery_fee_ngn: number | null;
   delivery_note: string | null;
 }
 
@@ -93,9 +93,13 @@ export function AiOrderAssistant({
   const [riskFlag, setRiskFlag] = useState<string | null>(null);
   const [orderData, setOrderData] = useState<AiOrderData | null>(null);
 
-  // Voice recording state
+  // Voice recording & editable transcript state
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [transcribing, setTranscribing] = useState(false);
+  const [pendingTranscript, setPendingTranscript] = useState<string | null>(
+    null
+  );
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -107,7 +111,7 @@ export function AiOrderAssistant({
   // Auto-scroll chat history
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+  }, [messages, loading, transcribing]);
 
   // Clean up media stream & timer on unmount
   useEffect(() => {
@@ -127,9 +131,54 @@ export function AiOrderAssistant({
     };
   }, []);
 
+  async function transcribeVoiceNote(audioBlob: Blob, noteText?: string) {
+    setError(null);
+    setTranscribing(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("storeName", storeName.trim());
+      formData.append("transcribeOnly", "true");
+      const ext = audioBlob.type.includes("mp4") ? "m4a" : "webm";
+      formData.append("audio", audioBlob, `voice-note.${ext}`);
+
+      const res = await fetch("/api/order-assistant", {
+        method: "POST",
+        body: formData,
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to transcribe voice note.");
+      }
+
+      const cleanTranscript =
+        typeof json.transcript === "string" ? json.transcript.trim() : "";
+      if (!cleanTranscript) {
+        throw new Error(
+          "Could not hear any speech in the voice note. Please try again."
+        );
+      }
+
+      const combined = noteText?.trim()
+        ? `${noteText.trim()}\n${cleanTranscript}`
+        : cleanTranscript;
+      setPendingTranscript(combined);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while transcribing your voice note.";
+      setError(msg);
+    } finally {
+      setTranscribing(false);
+    }
+  }
+
   async function submitToAssistant(opts: {
     userText?: string;
     audioBlob?: Blob;
+    isVoice?: boolean;
   }) {
     const trimmedText = opts.userText?.trim() ?? "";
     if (!trimmedText && !opts.audioBlob) return;
@@ -142,7 +191,7 @@ export function AiOrderAssistant({
       text: opts.audioBlob
         ? trimmedText || "Voice note recorded"
         : trimmedText,
-      isVoice: Boolean(opts.audioBlob),
+      isVoice: Boolean(opts.audioBlob || opts.isVoice),
     };
 
     const nextMessages = [...messages, userMessage];
@@ -212,9 +261,17 @@ export function AiOrderAssistant({
   }
 
   function handleSendText() {
-    if (loading || isRecording) return;
+    if (loading || transcribing || isRecording) return;
     if (!inputText.trim()) return;
     void submitToAssistant({ userText: inputText });
+  }
+
+  function handleConfirmTranscript() {
+    if (loading || transcribing || isRecording) return;
+    const edited = pendingTranscript?.trim() ?? "";
+    if (!edited) return;
+    setPendingTranscript(null);
+    void submitToAssistant({ userText: edited, isVoice: true });
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -311,10 +368,7 @@ export function AiOrderAssistant({
 
         const noteText = inputText.trim();
         if (noteText) setInputText("");
-        void submitToAssistant({
-          userText: noteText || undefined,
-          audioBlob,
-        });
+        void transcribeVoiceNote(audioBlob, noteText || undefined);
       };
 
       setRecordingSeconds(0);
@@ -336,9 +390,10 @@ export function AiOrderAssistant({
   }
 
   function handleReset() {
-    if (isRecording) return;
+    if (isRecording || transcribing) return;
     setMessages([INITIAL_ASSISTANT_MESSAGE]);
     setInputText("");
+    setPendingTranscript(null);
     setError(null);
     setStatus("needs_info");
     setRiskFlag(null);
@@ -406,21 +461,25 @@ export function AiOrderAssistant({
   }
 
   const isLowRisk = Boolean(riskFlag && /^low\s*risk/i.test(riskFlag.trim()));
-  const deliveryFeeNgn =
+  const hasResolvedDeliveryFee =
     typeof orderData?.delivery_fee_ngn === "number" &&
     Number.isFinite(orderData.delivery_fee_ngn) &&
-    orderData.delivery_fee_ngn >= 0
-      ? orderData.delivery_fee_ngn
-      : 0;
+    orderData.delivery_fee_ngn >= 0;
+  const deliveryFeeNgn = hasResolvedDeliveryFee
+    ? (orderData!.delivery_fee_ngn as number)
+    : null;
   const totalLockedNgn =
-    typeof orderData?.price_ngn === "number" && orderData.price_ngn > 0
+    typeof orderData?.price_ngn === "number" &&
+    orderData.price_ngn > 0 &&
+    deliveryFeeNgn !== null
       ? orderData.price_ngn + deliveryFeeNgn
       : null;
   const canGenerateLink =
     status === "complete" &&
     Boolean(orderData?.item_name) &&
     typeof orderData?.price_ngn === "number" &&
-    orderData.price_ngn > 0;
+    orderData.price_ngn > 0 &&
+    deliveryFeeNgn !== null;
 
   const placeholderText =
     "Describe the deal, paste a chat/DM from anywhere, or record a voice note...";
@@ -454,7 +513,7 @@ export function AiOrderAssistant({
           <button
             type="button"
             onClick={handleReset}
-            disabled={loading || isRecording || isSubmittingOrder}
+            disabled={loading || transcribing || isRecording || isSubmittingOrder}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 px-2.5 py-1.5 text-xs font-semibold text-zinc-600 hover:text-zinc-950 transition disabled:opacity-40"
             title="Start a new deal"
           >
@@ -501,7 +560,7 @@ export function AiOrderAssistant({
         <button
           type="button"
           onClick={toggleRecording}
-          disabled={loading || isSubmittingOrder}
+          disabled={loading || transcribing || isSubmittingOrder}
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
             isRecording
               ? "border-rose-500 bg-rose-50 text-rose-700"
@@ -547,11 +606,15 @@ export function AiOrderAssistant({
           );
         })}
 
-        {loading && (
+        {(loading || transcribing) && (
           <div className="flex justify-start">
             <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm bg-zinc-100 border border-zinc-200/60 px-3.5 py-2.5 text-xs font-medium text-zinc-700">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
-              <span>Extracting deal terms...</span>
+              <span>
+                {transcribing
+                  ? "Transcribing voice note..."
+                  : "Extracting deal terms..."}
+              </span>
             </div>
           </div>
         )}
@@ -584,8 +647,67 @@ export function AiOrderAssistant({
               onClick={toggleRecording}
               className="rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1 text-[11px] font-bold text-white transition"
             >
-              Stop &amp; Extract
+              Stop &amp; Transcribe
             </button>
+          </div>
+        )}
+
+        {pendingTranscript !== null && (
+          <div
+            data-testid="editable-transcript-box"
+            className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AudioLines className="h-4 w-4 text-emerald-700" />
+                <span className="text-xs font-extrabold text-zinc-950">
+                  Review &amp; Edit Voice Transcript
+                </span>
+              </div>
+              <span className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                Before Extraction
+              </span>
+            </div>
+
+            <p className="text-[11px] text-zinc-600">
+              Fix any misheard item names, numbers, or delivery fees before
+              extracting escrow terms.
+            </p>
+
+            <textarea
+              rows={3}
+              value={pendingTranscript}
+              onChange={(e) => setPendingTranscript(e.target.value)}
+              disabled={loading || transcribing || isSubmittingOrder}
+              aria-label="Editable voice transcript"
+              className="w-full resize-y rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm text-zinc-950 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+            />
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingTranscript(null)}
+                disabled={loading || transcribing}
+                className="rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-700 transition disabled:opacity-40"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmTranscript}
+                disabled={
+                  loading ||
+                  transcribing ||
+                  isRecording ||
+                  isSubmittingOrder ||
+                  !pendingTranscript.trim()
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white transition disabled:opacity-40"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Extract Order Terms</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -596,7 +718,7 @@ export function AiOrderAssistant({
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
-            disabled={loading || isSubmittingOrder}
+            disabled={loading || transcribing || isSubmittingOrder}
             placeholder={placeholderText}
             className="w-full resize-none bg-transparent px-1.5 py-1 text-sm text-zinc-950 placeholder:text-zinc-400 outline-none disabled:opacity-60"
           />
@@ -610,7 +732,7 @@ export function AiOrderAssistant({
               <button
                 type="button"
                 onClick={toggleRecording}
-                disabled={loading || isSubmittingOrder}
+                disabled={loading || transcribing || isSubmittingOrder}
                 title={isRecording ? "Stop recording" : "Record voice note"}
                 className={`flex h-9 w-9 items-center justify-center rounded-lg border transition active:scale-95 disabled:opacity-40 ${
                   isRecording
@@ -630,6 +752,7 @@ export function AiOrderAssistant({
                 onClick={handleSendText}
                 disabled={
                   loading ||
+                  transcribing ||
                   isRecording ||
                   isSubmittingOrder ||
                   !inputText.trim()
@@ -700,8 +823,16 @@ export function AiOrderAssistant({
 
             <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
               <span className="font-medium text-zinc-500">Delivery Fee</span>
-              <span className="font-mono text-xs font-semibold tabular-nums text-zinc-800">
-                {formatNaira(deliveryFeeNgn)}
+              <span
+                className={`font-mono text-xs font-semibold tabular-nums ${
+                  deliveryFeeNgn !== null
+                    ? "text-zinc-800"
+                    : "font-sans font-normal text-amber-700 italic"
+                }`}
+              >
+                {deliveryFeeNgn !== null
+                  ? formatNaira(deliveryFeeNgn)
+                  : "Awaiting delivery fee"}
               </span>
             </div>
 
@@ -713,11 +844,13 @@ export function AiOrderAssistant({
                 className={`font-mono text-sm font-extrabold tabular-nums ${
                   totalLockedNgn !== null
                     ? "text-emerald-700"
-                    : "text-zinc-400 italic"
+                    : "font-sans text-xs font-medium text-zinc-400 italic"
                 }`}
               >
                 {totalLockedNgn !== null
                   ? formatNaira(totalLockedNgn)
+                  : deliveryFeeNgn === null
+                  ? "Awaiting delivery fee"
                   : "Awaiting price"}
               </span>
             </div>

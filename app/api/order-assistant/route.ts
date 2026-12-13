@@ -42,9 +42,12 @@ interface IncomingMessage {
 export interface OrderDataPayload {
   item_name: string | null;
   price_ngn: number | null;
-  delivery_fee_ngn: number;
+  delivery_fee_ngn: number | null;
   delivery_note: string | null;
 }
+
+const WHISPER_PROMPT =
+  "Nigerian English and Pidgin sales note. Words: charger head, naira, delivery fee, five hundred, three thousand, 3k, Lekki, Nsukka.";
 
 export interface OrderAssistantResponse {
   status: "needs_info" | "complete";
@@ -78,18 +81,20 @@ function buildSystemInstruction(storeName: string): string {
     '  "orderData": {',
     '    "item_name": "string or null",',
     '    "price_ngn": number or null,',
-    '    "delivery_fee_ngn": number (default 0 if free delivery or not mentioned),',
+    '    "delivery_fee_ngn": number or null (0 ONLY if explicitly free or delivery fee is never mentioned; null if mentioned without a clear amount),',
     '    "delivery_note": "string or null"',
     "  }",
     "}",
     "",
     "Rules:",
     "- NEVER ask the seller for buyer details (buyer name, phone number, or email). The buyer enters those themselves when opening the generated Paystack escrow link.",
-    "- NEVER invent or guess missing fields. Leave unknown item_name, price_ngn, or delivery_note as null, and default delivery_fee_ngn to 0 if free delivery or not mentioned.",
+    "- NEVER invent or guess missing fields. Leave unknown item_name, price_ngn, delivery_fee_ngn, or delivery_note as null.",
+    "- NEVER assume free delivery (0). Set delivery_fee_ngn to 0 ONLY if the seller explicitly says delivery is free (e.g. 'free delivery', 'no delivery fee') OR if delivery/shipping/dispatch fee is never mentioned at all. If delivery fee / dispatch / shipping is mentioned without a clear numeric amount (or has garbled words instead of an amount), set delivery_fee_ngn to null, set status to 'needs_info', and ask for the delivery fee.",
+    "- Ambiguity & garbled-transcript rule: If there are several possible prices, a standalone number with no clear meaning (e.g., an unexplained extra number next to the item or price), or garbled/nonsense words near the item, price, or delivery fee, set status to 'needs_info' and ask a short clarifying question. Do NOT guess or mark the order ready.",
     "- Convert Nigerian shorthand amounts accurately into plain numbers (no commas or currency symbols): e.g., '45k' -> 45000, '45.5k' -> 45500, '1.2m' -> 1200000, '₦120k' -> 120000, 'thirty five thousand' -> 35000.",
-    "- If item/service price and delivery fee are stated separately (e.g. 'bag is 25k, dispatch 3k'), set price_ngn to 25000 and delivery_fee_ngn to 3000. If only one total price is mentioned without a separate delivery fee, put it in price_ngn and set delivery_fee_ngn to 0.",
-    "- Set status to 'complete' as soon as item_name and price_ngn (> 0) are both known. Do NOT block completion asking for buyer details or optional delivery notes.",
-    "- If item_name or price_ngn is missing, set status to 'needs_info' and ask 1-2 short, natural follow-up questions in reply (strictly under 3 sentences) ONLY for the missing item or price.",
+    "- If item/service price and delivery fee are stated separately (e.g. 'bag is 25k, dispatch 3k'), set price_ngn to 25000 and delivery_fee_ngn to 3000. If only one total price is mentioned without a delivery fee mention, put it in price_ngn and set delivery_fee_ngn to 0.",
+    "- Set status to 'complete' ONLY when item_name is clear, price_ngn (> 0) is unambiguous, delivery_fee_ngn is resolved (a number >= 0), and no unexplained numbers or garbled price/fee words remain.",
+    "- If anything required is missing, ambiguous, or garbled, set status to 'needs_info' and ask 1-2 short, natural clarifying questions in reply (strictly under 3 sentences).",
     "- When status is 'complete', summarize the confirmed deal in reply (strictly under 3 sentences) and tell the seller they can click 'Generate Paystack Escrow Link'.",
     "- Always provide a brief, practical Nigerian P2P & social-commerce risk_flag focused on the deal terms without blocking link generation. Examples: 'Low Risk' (when condition, timeline, or acceptance/return terms are clear), 'Warning: No return policy specified for clothing/shoe size', 'Warning: High-value gadget without inspection or warranty terms', 'Warning: No revision or acceptance criteria specified for freelance service', 'Warning: No delivery timeline or terms specified'.",
     "- Preserve previously extracted fields across conversation turns unless the seller updates or corrects them.",
@@ -123,15 +128,121 @@ function normalizePositiveAmount(value: unknown): number | null {
   return null;
 }
 
-function normalizeNonNegativeAmount(value: unknown): number {
+function normalizeNullableNonNegativeAmount(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
   const num = parseNumericCandidate(value);
   if (num !== null && num >= 0) {
     return Math.round(num * 100) / 100;
   }
-  return 0;
+  return null;
 }
 
-function sanitizeResponse(raw: unknown): OrderAssistantResponse {
+const DELIVERY_FEE_PHRASE_RE =
+  /\b(?:delivery\s*fee|dispatch\s*fee|shipping\s*fee|waybill\s*fee|courier\s*fee|delivery\s+charge)\b/i;
+
+const FREE_DELIVERY_RE =
+  /\b(?:free\s*(?:delivery|shipping|dispatch|courier)|(?:delivery|shipping|dispatch|courier)\s*(?:fee\s*)?(?:is\s*)?(?:free|zero|0|none|nil)|no\s*(?:delivery|shipping|dispatch|courier)\s*fee)\b/i;
+
+const AMOUNT_TOKEN_RE = /(?:₦|ngn)?\s*\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*(k|m)?\b/gi;
+
+const WORD_AMOUNT_RE =
+  /\b(?:free|zero|hundred|thousand|million|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|one|two|three|four|five|six|seven|eight|nine)\b/i;
+
+const SAFE_NUMBER_PREFIX_RE =
+  /\b(?:size|sz|qty|quantity|iphone|galaxy|samsung|pixel|redmi|tecno|infinix|series|gen|ps|playstation|xbox|model|tier|pack|set|batch|no|number|#)\s*$/i;
+
+const SAFE_NUMBER_SUFFIX_RE =
+  /^\s*(?:pcs|pieces|piece|pairs|pair|units|unit|packs|pack|cartons|carton|bags|bag|yards|yard|kg|g|ml|l|gb|tb|ram|w|watt|watts|v|volt|volts|mah|hz|inch|inches|ft|cm|mm|pm|am|pro|plus|max|ultra|mini|air|x)\b/i;
+
+function parseShorthandToken(numStr: string, suffix?: string): number {
+  const base = Number(numStr.replace(/,/g, ""));
+  if (!Number.isFinite(base)) return NaN;
+  const mult =
+    suffix?.toLowerCase() === "k"
+      ? 1000
+      : suffix?.toLowerCase() === "m"
+      ? 1000000
+      : 1;
+  return Math.round(base * mult * 100) / 100;
+}
+
+function deliveryPhraseHasClearAmount(text: string): boolean {
+  if (FREE_DELIVERY_RE.test(text)) return true;
+
+  const match = DELIVERY_FEE_PHRASE_RE.exec(text);
+  if (!match) return true;
+
+  const start = match.index;
+  const end = start + match[0].length;
+  const afterWindow = text.slice(end, end + 32);
+  const beforeWindow = text.slice(Math.max(0, start - 20), start);
+
+  // Clear amount directly after "delivery fee" (e.g. "delivery fee, 500" or "delivery fee is five hundred")
+  const afterNumberMatch = /^[\s,:-]*(?:is\s+|of\s+|at\s+)?(?:₦|ngn\s*)?(\d+(?:,\d{3})*(?:\.\d+)?\s*(?:k|m)?)\b/i.exec(
+    afterWindow
+  );
+  if (afterNumberMatch) return true;
+
+  const afterWordsOnly = /^[\s,:-]*(?:is\s+|of\s+|at\s+)?([a-z\s]{1,28})/i.exec(afterWindow);
+  if (afterWordsOnly && WORD_AMOUNT_RE.test(afterWordsOnly[1])) {
+    return true;
+  }
+
+  // Clear amount immediately before "delivery fee" (e.g. "500 delivery fee", not "Price 3000 delivery fee")
+  const beforeClean = beforeWindow.replace(/\b(?:price|amount|cost)\s+\d+(?:,\d{3})*(?:\.\d+)?\s*(?:k|m)?\s*$/i, "");
+  if (/(?:₦|ngn\s*)?\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:k|m)?[\s,:-]*$/i.test(beforeClean)) {
+    return true;
+  }
+
+  return false;
+}
+
+function findUnexplainedNumbers(
+  text: string,
+  orderData: OrderDataPayload
+): string[] {
+  const unexplained: string[] = [];
+  const matches = text.matchAll(AMOUNT_TOKEN_RE);
+
+  for (const m of matches) {
+    const rawNum = m[1];
+    const suffix = m[2];
+    const idx = m.index ?? 0;
+    const matchEnd = idx + m[0].length;
+
+    // Ignore phone-like sequences or dates/times
+    const digitsOnly = rawNum.replace(/,/g, "");
+    if (!suffix && digitsOnly.length >= 7 && digitsOnly.startsWith("0")) {
+      continue;
+    }
+
+    const before = text.slice(Math.max(0, idx - 24), idx);
+    const after = text.slice(matchEnd, matchEnd + 24);
+    if (SAFE_NUMBER_PREFIX_RE.test(before) || SAFE_NUMBER_SUFFIX_RE.test(after)) {
+      continue;
+    }
+
+    const val = parseShorthandToken(rawNum, suffix);
+    if (!Number.isFinite(val)) continue;
+
+    const matchesPrice =
+      orderData.price_ngn !== null && Math.abs(val - orderData.price_ngn) < 0.01;
+    const matchesDelivery =
+      orderData.delivery_fee_ngn !== null &&
+      Math.abs(val - orderData.delivery_fee_ngn) < 0.01;
+
+    if (!matchesPrice && !matchesDelivery) {
+      unexplained.push(m[0].trim());
+    }
+  }
+
+  return unexplained;
+}
+
+function sanitizeResponse(
+  raw: unknown,
+  conversationMessages: GroqMessage[]
+): OrderAssistantResponse {
   const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const rawOrder = (obj.orderData && typeof obj.orderData === "object"
     ? obj.orderData
@@ -140,28 +251,81 @@ function sanitizeResponse(raw: unknown): OrderAssistantResponse {
   const orderData: OrderDataPayload = {
     item_name: normalizeStringField(rawOrder.item_name),
     price_ngn: normalizePositiveAmount(rawOrder.price_ngn),
-    delivery_fee_ngn: normalizeNonNegativeAmount(rawOrder.delivery_fee_ngn),
+    delivery_fee_ngn: normalizeNullableNonNegativeAmount(rawOrder.delivery_fee_ngn),
     delivery_note: normalizeStringField(rawOrder.delivery_note),
   };
 
+  const userMessages = conversationMessages
+    .filter((m) => m.role === "user")
+    .map((m) => m.content);
+  const latestUserText = userMessages[userMessages.length - 1] ?? "";
+  const allUserText = userMessages.join("\n");
+
+  const deliveryMentionedInLatest = DELIVERY_FEE_PHRASE_RE.test(latestUserText);
+  const deliveryMentionedEver = DELIVERY_FEE_PHRASE_RE.test(allUserText);
+
+  let missingDeliveryFee = false;
+  if (deliveryMentionedInLatest && !deliveryPhraseHasClearAmount(latestUserText)) {
+    orderData.delivery_fee_ngn = null;
+    missingDeliveryFee = true;
+  } else if (deliveryMentionedEver && orderData.delivery_fee_ngn === null) {
+    missingDeliveryFee = true;
+  } else if (
+    !deliveryMentionedEver &&
+    orderData.delivery_fee_ngn === null
+  ) {
+    orderData.delivery_fee_ngn = 0;
+  }
+
+  const unexplainedNumbers = findUnexplainedNumbers(latestUserText, orderData);
+
+  const modelNeedsInfo = obj.status === "needs_info";
   const hasCoreFields =
     Boolean(orderData.item_name) &&
     orderData.price_ngn !== null &&
-    orderData.price_ngn > 0;
+    orderData.price_ngn > 0 &&
+    orderData.delivery_fee_ngn !== null;
 
-  const status: "needs_info" | "complete" = hasCoreFields
-    ? "complete"
-    : "needs_info";
+  const needsClarification =
+    modelNeedsInfo ||
+    !hasCoreFields ||
+    missingDeliveryFee ||
+    unexplainedNumbers.length > 0;
 
-  const totalNgn = (orderData.price_ngn ?? 0) + orderData.delivery_fee_ngn;
+  const status: "needs_info" | "complete" = needsClarification
+    ? "needs_info"
+    : "complete";
 
-  const reply =
-    normalizeStringField(obj.reply) ??
-    (status === "complete"
-      ? `Ready to lock ${orderData.item_name} for ₦${totalNgn.toLocaleString("en-NG")}. Click Generate Paystack Escrow Link to continue.`
-      : "Please share the item or service name and price in Naira so I can prepare your escrow link.");
+  const totalNgn =
+    (orderData.price_ngn ?? 0) + (orderData.delivery_fee_ngn ?? 0);
 
-  const risk_flag = normalizeStringField(obj.risk_flag) ?? "Low Risk";
+  let reply = normalizeStringField(obj.reply);
+  if (status === "needs_info") {
+    if (
+      missingDeliveryFee &&
+      (obj.status === "complete" || !reply || !reply.includes("?") || !/delivery|fee/i.test(reply))
+    ) {
+      reply =
+        "You mentioned a delivery fee, but the amount isn't clear. How much is the delivery fee in Naira (or is delivery free)?";
+    } else if (
+      unexplainedNumbers.length > 0 &&
+      (!reply || !reply.includes("?") || obj.status === "complete")
+    ) {
+      reply = `I noticed an unclear number (${unexplainedNumbers.join(", ")}) alongside the item and price. Could you confirm the exact item name, item price, and delivery fee?`;
+    } else if (!reply || obj.status === "complete") {
+      reply =
+        "Some details in your message look unclear. Could you confirm the exact item name, price in Naira, and delivery fee?";
+    }
+  } else if (!reply) {
+    reply = `Ready to lock ${orderData.item_name} for ₦${totalNgn.toLocaleString("en-NG")}. Click Generate Paystack Escrow Link to continue.`;
+  }
+
+  let risk_flag = normalizeStringField(obj.risk_flag) ?? "Low Risk";
+  if (status === "needs_info" && /^low\s*risk$/i.test(risk_flag)) {
+    risk_flag = missingDeliveryFee
+      ? "Clarification Needed: Delivery fee amount is unclear"
+      : "Clarification Needed: Unclear numbers or deal terms";
+  }
 
   return {
     status,
@@ -192,11 +356,9 @@ async function transcribeAudioWithGroq(
 
   const whisperForm = new FormData();
   whisperForm.append("file", audioFile);
-  whisperForm.append("model", "whisper-large-v3-turbo");
-  whisperForm.append(
-    "prompt",
-    "Nigerian English and Nigerian Pidgin peer-to-peer deal voice note. Common terms: Naira, 45k, 100k, 1.2m, delivery, dispatch, abeg, send, Lekki, Ikeja, Abuja, Port Harcourt, Paystack escrow.",
-  );
+  whisperForm.append("model", "whisper-large-v3");
+  whisperForm.append("language", "en");
+  whisperForm.append("prompt", WHISPER_PROMPT);
   whisperForm.append("response_format", "json");
 
   const res = await fetch(`${GROQ_BASE_URL}/audio/transcriptions`, {
@@ -241,6 +403,9 @@ export async function POST(request: NextRequest) {
   const rawMessages = formData.get("messages");
   const storeName = String(formData.get("storeName") ?? "").trim();
   const audioEntry = formData.get("audio");
+  const transcribeOnlyFlag = String(formData.get("transcribeOnly") ?? "").trim();
+  const transcribeOnly =
+    transcribeOnlyFlag === "true" || transcribeOnlyFlag === "1";
 
   let parsedMessages: IncomingMessage[] = [];
   if (typeof rawMessages === "string" && rawMessages.trim().length > 0) {
@@ -294,7 +459,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!transcript && parsedMessages.length === 0) {
+    if (!transcript && (transcribeOnly || parsedMessages.length === 0)) {
       return NextResponse.json(
         {
           success: false,
@@ -302,6 +467,13 @@ export async function POST(request: NextRequest) {
         },
         { status: 400 },
       );
+    }
+
+    if (transcribeOnly) {
+      return NextResponse.json({
+        success: true,
+        transcript,
+      });
     }
   }
 
@@ -383,7 +555,7 @@ export async function POST(request: NextRequest) {
     }
 
     const parsedJson = JSON.parse(rawText);
-    const result = sanitizeResponse(parsedJson);
+    const result = sanitizeResponse(parsedJson, conversationMessages);
 
     return NextResponse.json({
       success: true,

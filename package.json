@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/security.test.mjs"
+    "test": "node --test tests/security.test.mjs tests/order-assistant.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",
