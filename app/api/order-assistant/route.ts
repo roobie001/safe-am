@@ -1,6 +1,35 @@
+import fs from "node:fs";
+import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
+
+function getGroqApiKey(): string {
+  const fromEnv = process.env.GROQ_API_KEY?.trim();
+  if (fromEnv) return fromEnv;
+
+  try {
+    const cwd = process.cwd();
+    for (const filename of [".env.local", ".env"]) {
+      const envPath = path.resolve(cwd, filename);
+      if (!fs.existsSync(/*turbopackIgnore: true*/ envPath)) continue;
+      const content = fs.readFileSync(/*turbopackIgnore: true*/ envPath, "utf8");
+      for (const line of content.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const eqIdx = trimmed.indexOf("=");
+        if (eqIdx <= 0) continue;
+        if (trimmed.slice(0, eqIdx).trim() === "GROQ_API_KEY") {
+          const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "").trim();
+          if (val) return val;
+        }
+      }
+    }
+  } catch {
+    // Ignore disk read errors and report missing configuration
+  }
+  return "";
+}
 
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB safeguard
@@ -191,7 +220,7 @@ async function transcribeAudioWithGroq(
 }
 
 export async function POST(request: NextRequest) {
-  const apiKey = process.env.GROQ_API_KEY?.trim();
+  const apiKey = getGroqApiKey();
   if (!apiKey) {
     return NextResponse.json(
       { success: false, error: "Server is missing GROQ_API_KEY configuration." },
