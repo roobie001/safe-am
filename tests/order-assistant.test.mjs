@@ -286,4 +286,55 @@ describe("AI Order Assistant transcription, ambiguity & delivery-fee rules", () 
     assert.equal(freeJson.status, "complete");
     assert.equal(freeJson.orderData.delivery_fee_ngn, 0);
   });
+
+  it('completes with price 82000 and fee 3000 for "Send those 2 Nike Dunks size 43 to Lekki, 85k total including 3k delivery, deliver by Friday"', async () => {
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/chat/completions")) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: "complete",
+                    reply:
+                      "Ready to lock 2 Nike Dunks (size 43) for ₦85,000 total (₦82,000 + ₦3,000 delivery to Lekki by Friday).",
+                    risk_flag: "Warning: No return policy specified for shoe size",
+                    orderData: {
+                      item_name: "2 Nike Dunks size 43",
+                      price_ngn: 82000,
+                      delivery_fee_ngn: 3000,
+                      delivery_note: "Deliver to Lekki by Friday",
+                    },
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const res = await orderAssistantRoute.POST(
+      makeMultipartRequest({
+        storeName: "Safeam Kicks",
+        messages: JSON.stringify([
+          {
+            role: "user",
+            text: "Send those 2 Nike Dunks size 43 to Lekki, 85k total including 3k delivery, deliver by Friday",
+          },
+        ]),
+      })
+    );
+
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.status, "complete");
+    assert.equal(json.orderData.price_ngn, 82000);
+    assert.equal(json.orderData.delivery_fee_ngn, 3000);
+    assert.equal(json.orderData.item_name, "2 Nike Dunks size 43");
+  });
 });
