@@ -337,4 +337,115 @@ describe("AI Order Assistant transcription, ambiguity & delivery-fee rules", () 
     assert.equal(json.orderData.delivery_fee_ngn, 3000);
     assert.equal(json.orderData.item_name, "2 Nike Dunks size 43");
   });
+
+  it('completes with price 24000 and fee 2000 for "2 nike shoes, 24,000 naira  delivery fee 2k" and allows currency words with total', async () => {
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/chat/completions")) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: "complete",
+                    reply:
+                      "Ready to lock 2 nike shoes for ₦26,000 total (₦24,000 + ₦2,000 delivery).",
+                    risk_flag: "Warning: No return policy specified for shoe size",
+                    orderData: {
+                      item_name: "2 nike shoes",
+                      price_ngn: 24000,
+                      delivery_fee_ngn: 2000,
+                      delivery_note: null,
+                    },
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const res = await orderAssistantRoute.POST(
+      makeMultipartRequest({
+        storeName: "Safeam Kicks",
+        messages: JSON.stringify([
+          {
+            role: "user",
+            text: "2 nike shoes, 24,000 naira  delivery fee 2k",
+          },
+        ]),
+      })
+    );
+
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.status, "complete");
+    assert.equal(json.orderData.price_ngn, 24000);
+    assert.equal(json.orderData.delivery_fee_ngn, 2000);
+
+    // Also verifies TOTAL_AFTER_RE and TOTAL_BEFORE_RE accept currency words/symbols
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/chat/completions")) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    status: "complete",
+                    reply: "Ready to lock 2 nike shoes for ₦24,000 total.",
+                    risk_flag: "Low Risk",
+                    orderData: {
+                      item_name: "2 nike shoes",
+                      price_ngn: 22000,
+                      delivery_fee_ngn: 2000,
+                      delivery_note: null,
+                    },
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const nairaTotalRes = await orderAssistantRoute.POST(
+      makeMultipartRequest({
+        storeName: "Safeam Kicks",
+        messages: JSON.stringify([
+          {
+            role: "user",
+            text: "2 nike shoes, 24,000 naira total including delivery fee 2k",
+          },
+        ]),
+      })
+    );
+    const nairaTotalJson = await nairaTotalRes.json();
+    assert.equal(nairaTotalJson.status, "complete");
+    assert.equal(nairaTotalJson.orderData.price_ngn, 22000);
+    assert.equal(nairaTotalJson.orderData.delivery_fee_ngn, 2000);
+
+    const beforeTotalRes = await orderAssistantRoute.POST(
+      makeMultipartRequest({
+        storeName: "Safeam Kicks",
+        messages: JSON.stringify([
+          {
+            role: "user",
+            text: "2 nike shoes, total of ₦24,000 including delivery fee 2k",
+          },
+        ]),
+      })
+    );
+    const beforeTotalJson = await beforeTotalRes.json();
+    assert.equal(beforeTotalJson.status, "complete");
+    assert.equal(beforeTotalJson.orderData.price_ngn, 22000);
+    assert.equal(beforeTotalJson.orderData.delivery_fee_ngn, 2000);
+  });
 });

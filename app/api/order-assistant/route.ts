@@ -92,7 +92,7 @@ function buildSystemInstruction(storeName: string): string {
     "- NEVER assume free delivery (0). Set delivery_fee_ngn to 0 ONLY if the seller explicitly says delivery is free (e.g. 'free delivery', 'no delivery fee') OR if delivery/shipping/dispatch fee is never mentioned at all. If delivery fee / dispatch / shipping is mentioned without a clear numeric amount (or has garbled words instead of an amount), set delivery_fee_ngn to null, set status to 'needs_info', and ask for the delivery fee.",
     "- Ambiguity & garbled-transcript rule: If there are several possible prices, a standalone number with no clear meaning (e.g., an unexplained extra number next to the item or price), or garbled/nonsense words near the item, price, or delivery fee, set status to 'needs_info' and ask a short clarifying question. Do NOT guess or mark the order ready.",
     "- Convert Nigerian shorthand amounts accurately into plain numbers (no commas or currency symbols): e.g., '45k' -> 45000, '45.5k' -> 45500, '1.2m' -> 1200000, '₦120k' -> 120000, 'thirty five thousand' -> 35000.",
-    "- If item/service price and delivery fee are stated separately (e.g. 'bag is 25k, dispatch 3k'), set price_ngn to 25000 and delivery_fee_ngn to 3000. If a total includes delivery (e.g. '85k total including 3k delivery'), subtract the delivery fee so price_ngn is 82000 and delivery_fee_ngn is 3000. If only one total price is mentioned without a delivery fee mention, put it in price_ngn and set delivery_fee_ngn to 0.",
+    "- If item/service price and delivery fee are stated separately (e.g. 'bag is 25k, dispatch 3k'), set price_ngn to 25000 and delivery_fee_ngn to 3000. If a total explicitly includes delivery (e.g. '85k total including 3k delivery'), subtract the delivery fee so price_ngn is 82000 and delivery_fee_ngn is 3000. If the seller writes 'X total, delivery fee Y' (e.g. '24,000 naira total, delivery fee 2k') without making clear whether X already includes Y or excludes Y, do NOT guess: set status to 'needs_info' and ask the seller whether X includes the delivery fee. If only one price is mentioned without a delivery fee mention, put it in price_ngn and set delivery_fee_ngn to 0.",
     "- Set status to 'complete' ONLY when item_name is clear, price_ngn (> 0) is unambiguous, delivery_fee_ngn is resolved (a number >= 0), and no unexplained numbers or garbled price/fee words remain.",
     "- If anything required is missing, ambiguous, or garbled, set status to 'needs_info' and ask 1-2 short, natural clarifying questions in reply (strictly under 3 sentences).",
     "- When status is 'complete', summarize the confirmed deal in reply (strictly under 3 sentences) and tell the seller they can click 'Generate Paystack Escrow Link'.",
@@ -201,10 +201,10 @@ const ITEM_QUANTITY_SUFFIX_RE =
   /^\s+(?!(?:ngn|naira|kobo|only|total|each|per|delivery|dispatch|shipping|fee|price|cost|amount|or|and|to|from|at|by|in|on|with)\b)[a-z]{2,}/i;
 
 const TOTAL_BEFORE_RE =
-  /\b(?:grand\s+)?total(?:\s+(?:is|of|price|amount|cost))?\s*[:=-]?\s*$/i;
+  /\b(?:grand\s+)?total(?:\s+(?:is|of|price|amount|cost))?\s*[:=-]?\s*(?:(?:naira|ngn)\s+|₦\s*)?$/i;
 
 const TOTAL_AFTER_RE =
-  /^\s*(?:all\s+together|altogether|in\s+total|total)\b/i;
+  /^\s*(?:(?:naira|ngn)\s+|₦\s*)?(?:all\s+together|altogether|in\s+total|total)\b/i;
 
 function findUnexplainedNumbers(
   text: string,
